@@ -9,7 +9,7 @@ import type {
   RideRecord,
   ShiftRecord,
 } from '../types/models';
-import { playSemaphoreChime, speakText } from '../lib/audio';
+import { playSemaphoreChime } from '../lib/audio';
 import { EXPENSE_CATEGORY_LABELS, formatCurrency, PLATFORM_LABELS, RATING_LABELS } from '../lib/calculations';
 
 interface SettingsViewProps {
@@ -42,9 +42,7 @@ export function SettingsView({
   const [minRating, setMinRating] = useState(String(profile.minRating));
   const [dailyGoal, setDailyGoal] = useState(String(profile.dailyGoal));
   const [monthlyGoal, setMonthlyGoal] = useState(String(profile.monthlyGoal));
-  const [voiceEnabled, setVoiceEnabled] = useState(profile.voiceEnabled);
   const [chimeEnabled, setChimeEnabled] = useState(profile.chimeEnabled);
-  const [voiceRate, setVoiceRate] = useState(profile.voiceRate);
   const [preferredMapApp, setPreferredMapApp] = useState<MapApp>(profile.preferredMapApp);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -73,9 +71,9 @@ export function SettingsView({
         minRating: toNum(minRating, 4.65),
         dailyGoal: toNum(dailyGoal, 300),
         monthlyGoal: toNum(monthlyGoal, 6500),
-        voiceEnabled,
+        voiceEnabled: false,
         chimeEnabled,
-        voiceRate,
+        voiceRate: profile.voiceRate,
         preferredMapApp,
       });
       setSavedMsg('Configurações e metas salvas com sucesso.');
@@ -123,7 +121,7 @@ export function SettingsView({
             Metas e copiloto
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-            Personalize o semáforo de valores, custo por km, voz e aplicativo de mapa.
+            Personalize o semáforo de valores, custo por km, sinal sonoro e aplicativo de mapa.
           </p>
         </div>
 
@@ -230,26 +228,13 @@ export function SettingsView({
         </p>
       </section>
 
-      {/* Voice, Audio & Map */}
+      {/* Audio & Map */}
       <section className="border border-slate-200 dark:border-[#232E3E] bg-white dark:bg-[#131A23] rounded-2xl p-6 space-y-5">
         <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-          Áudio, voz e mapa
+          Áudio e mapa
         </h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label className="flex items-center justify-between gap-4 p-3.5 rounded-xl border border-slate-200 dark:border-[#232E3E] cursor-pointer">
-            <div>
-              <div className="text-sm font-medium text-slate-900 dark:text-white">Notificação por voz</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Lê R$/km, R$/h e lucro líquido</div>
-            </div>
-            <input
-              type="checkbox"
-              checked={voiceEnabled}
-              onChange={(e) => setVoiceEnabled(e.target.checked)}
-              className="w-5 h-5 accent-emerald-600"
-            />
-          </label>
-
           <label className="flex items-center justify-between gap-4 p-3.5 rounded-xl border border-slate-200 dark:border-[#232E3E] cursor-pointer">
             <div>
               <div className="text-sm font-medium text-slate-900 dark:text-white">Sinal sonoro</div>
@@ -260,23 +245,6 @@ export function SettingsView({
               checked={chimeEnabled}
               onChange={(e) => setChimeEnabled(e.target.checked)}
               className="w-5 h-5 accent-emerald-600"
-            />
-          </label>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label className="block">
-            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-              Velocidade da voz ({voiceRate.toFixed(2)}x)
-            </span>
-            <input
-              type="range"
-              min="0.7"
-              max="1.4"
-              step="0.05"
-              value={voiceRate}
-              onChange={(e) => setVoiceRate(Number(e.target.value))}
-              className="mt-2 w-full accent-emerald-600"
             />
           </label>
 
@@ -298,17 +266,11 @@ export function SettingsView({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => {
-              playSemaphoreChime('green');
-              window.setTimeout(
-                () => speakText('Corrida verde! Dois e cinquenta por quilômetro, lucro líquido de vinte reais.', voiceRate),
-                260,
-              );
-            }}
+            onClick={() => playSemaphoreChime('green')}
             className="min-h-[40px] px-3.5 rounded-xl border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Volume2 className="w-3.5 h-3.5" />
-            Testar alerta verde
+            Som verde
           </button>
           <button
             type="button"

@@ -21,6 +21,8 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.RotaLucro">
@@ -35,7 +37,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Serviço que exibe a janela flutuante e alerta por voz -->
+        <!-- Serviço que exibe a janela flutuante e sinal sonoro discreto -->
         <service
             android:name=".FloatingOverlayService"
             android:enabled="true"

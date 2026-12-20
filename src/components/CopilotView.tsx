@@ -429,13 +429,11 @@ export function CopilotView({
             effectiveCostPerKm,
           );
           announceOffer(evalResult, {
-            voiceEnabled: profile.voiceEnabled,
             chimeEnabled: profile.chimeEnabled,
-            voiceRate: profile.voiceRate,
           });
           setFeedback(
             fromAutoScan
-              ? 'Nova oferta detectada na tela! Barra e alerta de voz atualizados.'
+              ? 'Nova oferta detectada na tela! Barra e sinal sonoro atualizados.'
               : 'Captura analisada! Confira os valores antes de salvar no histórico.',
           );
         }
@@ -607,9 +605,7 @@ export function CopilotView({
       effectiveCostPerKm,
     );
     announceOffer(evalResult, {
-      voiceEnabled: profile.voiceEnabled,
       chimeEnabled: profile.chimeEnabled,
-      voiceRate: profile.voiceRate,
     });
   };
 
@@ -747,13 +743,13 @@ export function CopilotView({
             type="button"
             onClick={() => void onToggleVoice()}
             className={`min-h-[42px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
-              profile.voiceEnabled
+              profile.chimeEnabled
                 ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                 : 'border-slate-200 dark:border-[#232E3E] bg-white dark:bg-[#131A23] text-slate-600 dark:text-slate-400'
             }`}
           >
-            {profile.voiceEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            {profile.voiceEnabled ? 'Voz ativa' : 'Voz muda'}
+            {profile.chimeEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            {profile.chimeEnabled ? 'Som ativo' : 'Som mudo'}
           </button>
         </div>
       </div>
@@ -800,15 +796,13 @@ export function CopilotView({
                   type="button"
                   onClick={() =>
                     announceOffer(evaluation, {
-                      voiceEnabled: true,
-                      chimeEnabled: profile.chimeEnabled,
-                      voiceRate: profile.voiceRate,
+                      chimeEnabled: true,
                     })
                   }
                   className="min-h-[36px] px-3 rounded-lg bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
-                  Ouvir resultado
+                  Testar bipe
                 </button>
               )}
             </div>
@@ -976,7 +970,7 @@ export function CopilotView({
                     Monitoramento de tela em tempo real
                   </h2>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                    Compartilhe a janela com o app Uber/99 (ex: espelhamento de celular no Chrome) para atualizar a barra automaticamente com alerta de voz.
+                    Compartilhe a janela com o app Uber/99 (ex: espelhamento de celular no Chrome) para atualizar a barra automaticamente com bipe discreto.
                   </p>
                 </div>
               </div>

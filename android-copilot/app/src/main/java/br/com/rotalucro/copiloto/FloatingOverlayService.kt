@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -24,29 +23,19 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import java.util.Locale
 
-class FloatingOverlayService : Service(), TextToSpeech.OnInitListener {
+class FloatingOverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val autoHideRunnable = Runnable { hideOverlay() }
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        tts = TextToSpeech(this, this)
         ensureChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
-    }
-
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale("pt", "BR")
-            ttsReady = true
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -73,14 +62,10 @@ class FloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         bindOffer(view, offer)
 
         mainHandler.removeCallbacks(autoHideRunnable)
-        // Mantém a barra visível por 18 segundos (tempo típico de decisão da oferta)
         mainHandler.postDelayed(autoHideRunnable, 18_000L)
 
-        playChime(offer.overallRating)
-        if (prefs.voiceEnabled && ttsReady) {
-            mainHandler.postDelayed({
-                tts?.speak(offer.spokenVerdict(), TextToSpeech.QUEUE_FLUSH, null, "offer_alert")
-            }, 220L)
+        if (prefs.chimeEnabled) {
+            playChime(offer.overallRating)
         }
     }
 
@@ -107,7 +92,6 @@ class FloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             y = prefs.overlayY
         }
 
-        // Arrastar a barra para qualquer posição na tela
         var initialY = 0
         var initialTouchY = 0f
         view.setOnTouchListener { _, event ->
@@ -118,7 +102,7 @@ class FloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.y = (initialY + (event.rawY - initialTouchY)).toInt().coerceAtLeast(60)
+                    params.y = (initialY + (event.rawY - initialTouchY)).toInt().coerceAtLeast(50)
                     windowManager?.updateViewLayout(view, params)
                     true
                 }
@@ -142,39 +126,53 @@ class FloatingOverlayService : Service(), TextToSpeech.OnInitListener {
 
     private fun bindOffer(view: View, offer: EvaluatedOffer) {
         val locale = Locale("pt", "BR")
+        val d = resources.displayMetrics.density
+
         view.findViewById<TextView>(R.id.tv_km).text = String.format(locale, "%.2f", offer.pricePerKm)
         view.findViewById<TextView>(R.id.tv_hour).text = String.format(locale, "%.2f", offer.pricePerHour)
         view.findViewById<TextView>(R.id.tv_rating).text =
             if (offer.passengerRating > 0.0) String.format(locale, "%.2f", offer.passengerRating) else "—"
         view.findViewById<TextView>(R.id.tv_min).text = String.format(locale, "%.2f", offer.pricePerMin)
 
-        view.findViewById<View>(R.id.bar_km).setBackgroundColor(colorFor(offer.kmColor))
-        view.findViewById<View>(R.id.bar_hour).setBackgroundColor(colorFor(offer.hourColor))
-        view.findViewById<View>(R.id.bar_rating).setBackgroundColor(colorFor(offer.ratingColor))
-        view.findViewById<View>(R.id.bar_min).setBackgroundColor(colorFor(offer.minColor))
+        view.findViewById<View>(R.id.bar_km).background = roundedBar(colorFor(offer.kmColor), d)
+        view.findViewById<View>(R.id.bar_hour).background = roundedBar(colorFor(offer.hourColor), d)
+        view.findViewById<View>(R.id.bar_rating).background = roundedBar(colorFor(offer.ratingColor), d)
+        view.findViewById<View>(R.id.bar_min).background = roundedBar(colorFor(offer.minColor), d)
 
         val tvPlat = view.findViewById<TextView>(R.id.tv_platform)
         tvPlat.text = offer.platform
-        tvPlat.setBackgroundColor(
-            when (offer.platform) {
-                "99" -> Color.parseColor("#FBBF24")
-                "inDrive" -> Color.parseColor("#A3E635")
-                else -> Color.parseColor("#FFFFFF")
-            }
-        )
+        val platColor = when (offer.platform) {
+            "99" -> Color.parseColor("#FBBF24")
+            "inDrive" -> Color.parseColor("#A3E635")
+            else -> Color.parseColor("#FFFFFF")
+        }
+        tvPlat.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 5f * d
+            setColor(platColor)
+        }
 
         view.findViewById<TextView>(R.id.tv_summary).text =
-            String.format(locale, "%s • %.1fkm", offer.compactDuration(), offer.totalKm)
-        view.findViewById<TextView>(R.id.tv_net_profit).text =
-            String.format(locale, "Líq. R$ %.2f", offer.netProfit)
+            String.format(locale, "R$ %.2f · %.1fkm · %dm", offer.fare, offer.totalKm, offer.totalMinutes)
+        val tvNet = view.findViewById<TextView>(R.id.tv_net_profit)
+        tvNet.text = String.format(locale, "Líq. %.2f", offer.netProfit)
+        tvNet.setTextColor(
+            Color.parseColor(if (offer.netProfit >= 0) "#A3E635" else "#FCA5A5")
+        )
 
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 16f * resources.displayMetrics.density
-            setColor(Color.parseColor("#EE101815"))
-            setStroke((2f * resources.displayMetrics.density).toInt(), colorFor(offer.overallRating))
+            cornerRadius = 16f * d
+            setColor(Color.parseColor("#F00F151C"))
+            setStroke((2f * d).toInt(), colorFor(offer.overallRating))
         }
         view.findViewById<View>(R.id.overlay_root).background = bg
+    }
+
+    private fun roundedBar(color: Int, d: Float): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 3f * d
+        setColor(color)
     }
 
     private fun colorFor(c: RatingColor): Int = when (c) {
@@ -191,11 +189,10 @@ class FloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                 RatingColor.YELLOW -> ToneGenerator.TONE_PROP_BEEP2
                 else -> ToneGenerator.TONE_PROP_NACK
             }
-            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70)
-            tg.startTone(tone, 180)
-            mainHandler.postDelayed({ tg.release() }, 300L)
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
+            tg.startTone(tone, 150)
+            mainHandler.postDelayed({ tg.release() }, 260L)
         } catch (_: Exception) {
-            // Ignora em aparelhos sem áudio disponível
         }
     }
 
@@ -225,17 +222,15 @@ class FloatingOverlayService : Service(), TextToSpeech.OnInitListener {
 
     private fun buildNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("RotaLucro Copiloto ativo")
-            .setContentText("Aguardando ofertas de corrida em Uber, 99 e inDrive.")
+            .setSmallIcon(R.drawable.ic_nav_copilot)
+            .setContentTitle("RotaLucro ativo")
+            .setContentText("Aguardando ofertas em Uber, 99 e inDrive.")
             .setOngoing(true)
             .build()
     }
 
     override fun onDestroy() {
         hideOverlay()
-        tts?.stop()
-        tts?.shutdown()
         super.onDestroy()
     }
 

@@ -93,7 +93,7 @@ export function defaultDriverProfile(userId: string, displayName: string): Drive
     minRating: 4.65,
     dailyGoal: 300,
     monthlyGoal: 6500,
-    voiceEnabled: true,
+    voiceEnabled: false,
     chimeEnabled: true,
     voiceRate: 1.05,
     preferredMapApp: 'google_maps',

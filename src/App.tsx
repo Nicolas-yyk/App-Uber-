@@ -318,8 +318,8 @@ function AppContent() {
       minRating: profile.minRating,
       dailyGoal: profile.dailyGoal,
       monthlyGoal: profile.monthlyGoal,
-      voiceEnabled: !profile.voiceEnabled,
-      chimeEnabled: profile.chimeEnabled,
+      voiceEnabled: false,
+      chimeEnabled: !profile.chimeEnabled,
       voiceRate: profile.voiceRate,
       preferredMapApp: profile.preferredMapApp,
     });

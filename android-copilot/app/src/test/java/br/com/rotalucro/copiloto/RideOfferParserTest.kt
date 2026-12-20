@@ -1,0 +1,149 @@
+package br.com.rotalucro.copiloto
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class RideOfferParserTest {
+    private val defaultPrefs = CopilotPrefs(
+        greenMinPerKm = 2.0,
+        yellowMinPerKm = 1.5,
+        greenMinPerHour = 45.0,
+        yellowMinPerHour = 32.0,
+        costPerKm = 0.78,
+        minRating = 4.65
+    )
+
+    @Test
+    fun parseInDriveScreenshotFull() {
+        val nodes = listOf(
+            "Pedido de viagem", "940 m", "2 min", "574 m", "R$ 6,7/km", "~940 m",
+            "R$ 10", "Preço justo", "4,34 (414)",
+            "Rua Catanduva, 977 (Coronel Antonino, Campo Grande - MS)",
+            "Aceitar por R$ 10", "Ofereça sua tarifa", "R$ 11", "R$ 12", "R$ 13"
+        )
+        val res = RideOfferParser.parse(nodes, "sinet.startup.inDriver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("inDrive", res.platform)
+        assertEquals(10.0, res.fare, 0.01)
+        assertEquals(1.514, res.totalKm, 0.02)
+        assertEquals(4.34, res.passengerRating, 0.01)
+        assertEquals(RatingColor.RED, res.ratingColor)
+    }
+
+    @Test
+    fun parseInDriveWithoutMapPinUsesRateFallback() {
+        val nodes = listOf(
+            "Pedido de viagem", "R$ 6,7/km", "~940 m", "R$ 10", "4,34 (414)",
+            "Aceitar por R$ 10", "Ofereça sua tarifa", "R$ 11", "R$ 12", "R$ 13"
+        )
+        val res = RideOfferParser.parse(nodes, "sinet.startup.inDriver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals(10.0, res.fare, 0.01)
+        assertEquals(1.49, res.totalKm, 0.05)
+        assertEquals(4.34, res.passengerRating, 0.01)
+    }
+
+    @Test
+    fun parse99VideoOffer1WithMeters() {
+        val nodes = listOf(
+            "Dinheiro", "3", "R$8,30", "1,2x", "R$4,94/km",
+            "R$3,05 por espera longa incl.", "4,92 · 210 corridas",
+            "Perfil Premium", "3 min (427 m)", "Supermercados Mister Júnior",
+            "3 min (1,2 km)", "Condominio Castelo di borguese"
+        )
+        val res = RideOfferParser.parse(nodes, "com.app99.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("99", res.platform)
+        assertEquals(8.30, res.fare, 0.01)
+        assertEquals(1.627, res.totalKm, 0.01)
+        assertEquals(6, res.totalMinutes)
+        assertEquals(4.92, res.passengerRating, 0.01)
+        assertEquals(RatingColor.GREEN, res.overallRating)
+    }
+
+    @Test
+    fun parse99VideoOffer2WithMeters() {
+        val nodes = listOf(
+            "Pgto. no app", "R$10,80", "1,1x", "R$2,37/km",
+            "R$1,52 Tarifa base dinâmica incl.", "4,83 · +999 corridas",
+            "4 min (998 m)", "8 min (3,6 km)"
+        )
+        val res = RideOfferParser.parse(nodes, "com.app99.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("99", res.platform)
+        assertEquals(10.80, res.fare, 0.01)
+        assertEquals(4.598, res.totalKm, 0.01)
+        assertEquals(12, res.totalMinutes)
+        assertEquals(4.83, res.passengerRating, 0.01)
+    }
+
+    @Test
+    fun parse99PhotoSample() {
+        val nodes = listOf(
+            "Dinheiro", "R$23,40", "1,1x", "R$1,65/km",
+            "R$4,06 por espera longa incl.", "5,00 · 44 corridas",
+            "7 min (2,2 km)", "25 min (12 km)"
+        )
+        val res = RideOfferParser.parse(nodes, "com.app99.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals(23.40, res.fare, 0.01)
+        assertEquals(14.2, res.totalKm, 0.01)
+        assertEquals(32, res.totalMinutes)
+        assertEquals(5.00, res.passengerRating, 0.01)
+        assertEquals(1.65, res.pricePerKm, 0.02)
+        assertEquals(43.88, res.pricePerHour, 0.05)
+    }
+
+    @Test
+    fun parseUberXRydexSample() {
+        val nodes = listOf(
+            "UberX", "R$ 18,50", "R$1,36/km aprox.", "4,95 (161)", "Verificado",
+            "5 min (2,1 km)", "R. Djalma Vilar", "30 minutos (11,5 km)", "Av. Pres Epitácio Pessoa"
+        )
+        val res = RideOfferParser.parse(nodes, "com.ubercab.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("Uber", res.platform)
+        assertEquals(18.50, res.fare, 0.01)
+        assertEquals(13.6, res.totalKm, 0.01)
+        assertEquals(35, res.totalMinutes)
+        assertEquals(4.95, res.passengerRating, 0.01)
+        assertEquals(1.36, res.pricePerKm, 0.02)
+        assertEquals(RatingColor.RED, res.kmColor)
+    }
+
+    @Test
+    fun ignores99HomeScreenAds() {
+        val nodes = listOf("Solicitações (3)", "99 Abastece", "Auto Posto Vilaca 2", "R$3,86", "R$4,09", "Buscando")
+        assertNull(RideOfferParser.parse(nodes, "com.app99.driver", defaultPrefs))
+    }
+
+    @Test
+    fun financeCalculatorAutoCostAndSummary() {
+        val today = FinanceCalculator.todayIso()
+        val rides = listOf(
+            RideEntry("r1", today, "Uber", 50.0, 20.0, 60, "completed"),
+            RideEntry("r2", today, "99", 10.0, 5.0, 15, "rejected")
+        )
+        val exps = listOf(ExpenseEntry("e1", today, "Combustível", 20.0, "Gasolina"))
+        val shifts = listOf(ShiftEntry("s1", today, "Uber / 99", 25.0, 60))
+        val autoPrefs = defaultPrefs.copy(costMode = "auto", dailyGoal = 100.0)
+
+        val summary = FinanceCalculator.summarize(PeriodFilter.TODAY, autoPrefs, rides, exps, shifts)
+        assertEquals(50.0, summary.revenue, 0.01)
+        assertEquals(20.0, summary.expenses, 0.01)
+        assertEquals(30.0, summary.netProfit, 0.01)
+        assertEquals(25.0, summary.totalKm, 0.01)
+        assertEquals(1, summary.completedRides)
+        assertEquals(1, summary.rejectedRides)
+        assertEquals(0.80, summary.effectiveCostPerKm, 0.01)
+        assertEquals(30, summary.goalProgressPercent)
+    }
+}

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">RotaLucro Copiloto</string>
+    <string name="app_name">RotaLucro</string>
     <string name="accessibility_service_label">RotaLucro — Leitor de Corridas</string>
-    <string name="accessibility_service_description">Lê automaticamente os valores, distância, tempo e nota das ofertas exibidas nos apps Uber Driver, 99 Motorista e inDrive para mostrar a barra de lucro flutuante e alertar por voz em tempo real.</string>
+    <string name="accessibility_service_description">Lê automaticamente os valores, distância, tempo e nota das ofertas exibidas nos apps Uber Driver, 99 Motorista e inDrive para mostrar a barra de lucro flutuante em tempo real.</string>
 </resources>

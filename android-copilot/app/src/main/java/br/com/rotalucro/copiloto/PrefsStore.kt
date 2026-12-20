@@ -13,10 +13,30 @@ data class CopilotPrefs(
     val greenMinPerHour: Double = 45.0,
     val yellowMinPerHour: Double = 32.0,
     val costPerKm: Double = 0.78,
+    val costMode: String = "manual", // "auto" ou "manual"
     val minRating: Double = 4.65,
-    val voiceEnabled: Boolean = true,
+    val dailyGoal: Double = 300.0,
+    val vehicleLabel: String = "",
+    val preferredMapApp: String = "google_maps",
+    val chimeEnabled: Boolean = true,
     val overlayX: Int = 24,
-    val overlayY: Int = 220
+    val overlayY: Int = 180
+)
+
+data class DetectedOfferEntry(
+    val id: String,
+    val timestampMs: Long,
+    val timeLabel: String,
+    val platform: String,
+    val fare: Double,
+    val totalKm: Double,
+    val totalMinutes: Int,
+    val passengerRating: Double,
+    val pricePerKm: Double,
+    val pricePerHour: Double,
+    val netProfit: Double,
+    val verdict: String,
+    val loggedStatus: String // "" | "completed" | "rejected"
 )
 
 object PrefsStore {
@@ -31,10 +51,14 @@ object PrefsStore {
             greenMinPerHour = sp.getFloat("green_hour", 45.0f).toDouble(),
             yellowMinPerHour = sp.getFloat("yellow_hour", 32.0f).toDouble(),
             costPerKm = sp.getFloat("cost_km", 0.78f).toDouble(),
+            costMode = sp.getString("cost_mode", "manual") ?: "manual",
             minRating = sp.getFloat("min_rating", 4.65f).toDouble(),
-            voiceEnabled = sp.getBoolean("voice_enabled", true),
+            dailyGoal = sp.getFloat("daily_goal", 300.0f).toDouble(),
+            vehicleLabel = sp.getString("vehicle_label", "") ?: "",
+            preferredMapApp = sp.getString("map_app", "google_maps") ?: "google_maps",
+            chimeEnabled = sp.getBoolean("chime_enabled", true),
             overlayX = sp.getInt("overlay_x", 24),
-            overlayY = sp.getInt("overlay_y", 220)
+            overlayY = sp.getInt("overlay_y", 180)
         )
     }
 
@@ -45,8 +69,12 @@ object PrefsStore {
             .putFloat("green_hour", prefs.greenMinPerHour.toFloat())
             .putFloat("yellow_hour", prefs.yellowMinPerHour.toFloat())
             .putFloat("cost_km", prefs.costPerKm.toFloat())
+            .putString("cost_mode", prefs.costMode)
             .putFloat("min_rating", prefs.minRating.toFloat())
-            .putBoolean("voice_enabled", prefs.voiceEnabled)
+            .putFloat("daily_goal", prefs.dailyGoal.toFloat())
+            .putString("vehicle_label", prefs.vehicleLabel.trim().take(60))
+            .putString("map_app", prefs.preferredMapApp)
+            .putBoolean("chime_enabled", prefs.chimeEnabled)
             .putInt("overlay_x", prefs.overlayX)
             .putInt("overlay_y", prefs.overlayY)
             .apply()
@@ -67,59 +95,77 @@ object PrefsStore {
             JSONArray()
         }
 
-        val nowStr = SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR")).format(Date())
+        val nowMs = System.currentTimeMillis()
+        val nowStr = SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR")).format(Date(nowMs))
         val obj = JSONObject()
+            .put("id", "det_$nowMs")
+            .put("ts", nowMs)
             .put("time", nowStr)
             .put("platform", offer.platform)
             .put("fare", offer.fare)
             .put("km", offer.totalKm)
             .put("min", offer.totalMinutes)
+            .put("rating", offer.passengerRating)
             .put("perKm", offer.pricePerKm)
             .put("perHour", offer.pricePerHour)
             .put("net", offer.netProfit)
             .put("verdict", offer.overallRating.name)
+            .put("loggedStatus", "")
 
         val updated = JSONArray()
         updated.put(obj)
-        val maxKeep = 29
-        for (i in 0 until minOf(arr.length(), maxKeep)) {
+        for (i in 0 until minOf(arr.length(), 29)) {
             updated.put(arr.getJSONObject(i))
         }
         sp.edit().putString(HISTORY_KEY, updated.toString()).apply()
     }
 
-    fun formatHistorySummary(context: Context): String {
+    fun loadHistory(context: Context): List<DetectedOfferEntry> {
         val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val arr = try {
             JSONArray(sp.getString(HISTORY_KEY, "[]"))
         } catch (_: Exception) {
             JSONArray()
         }
-        if (arr.length() == 0) {
-            return "Nenhuma oferta detectada ainda.\nAtive as permissões e abra Uber, 99 ou inDrive."
-        }
-        val sb = StringBuilder("Últimas ofertas detectadas:\n\n")
-        for (i in 0 until minOf(arr.length(), 10)) {
-            val o = arr.getJSONObject(i)
-            val color = when (o.optString("verdict")) {
-                "GREEN" -> "VERDE"
-                "YELLOW" -> "AMARELO"
-                else -> "VERMELHO"
-            }
-            sb.append(
-                String.format(
-                    Locale("pt", "BR"),
-                    "%s · %s · R$ %.2f · %.1f km · R$ %.2f/km [%s]\n",
-                    o.optString("time"),
-                    o.optString("platform"),
-                    o.optDouble("fare"),
-                    o.optDouble("km"),
-                    o.optDouble("perKm"),
-                    color
+        val list = mutableListOf<DetectedOfferEntry>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            list.add(
+                DetectedOfferEntry(
+                    id = o.optString("id", "det_$i"),
+                    timestampMs = o.optLong("ts", 0L),
+                    timeLabel = o.optString("time", ""),
+                    platform = o.optString("platform", "Uber"),
+                    fare = o.optDouble("fare", 0.0),
+                    totalKm = o.optDouble("km", 0.0),
+                    totalMinutes = o.optInt("min", 0),
+                    passengerRating = o.optDouble("rating", 0.0),
+                    pricePerKm = o.optDouble("perKm", 0.0),
+                    pricePerHour = o.optDouble("perHour", 0.0),
+                    netProfit = o.optDouble("net", 0.0),
+                    verdict = o.optString("verdict", "YELLOW"),
+                    loggedStatus = o.optString("loggedStatus", "")
                 )
             )
         }
-        return sb.toString().trim()
+        return list
+    }
+
+    fun markHistoryStatus(context: Context, id: String, status: String) {
+        val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val arr = try {
+            JSONArray(sp.getString(HISTORY_KEY, "[]"))
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") == id) {
+                o.put("loggedStatus", status)
+                break
+            }
+        }
+        sp.edit().putString(HISTORY_KEY, arr.toString()).apply()
     }
 
     fun saveDiag(context: Context, pkg: String, note: String) {
@@ -138,8 +184,8 @@ object PrefsStore {
         val note = sp.getString("diag_note", "") ?: ""
         val connText = if (connected) "CONECTADO" else "DESCONECTADO (reativar acessibilidade)"
         if (time.isEmpty()) {
-            return "Diagnóstico: $connText\nAguardando primeiro evento de Uber, 99 ou inDrive."
+            return "Status: $connText\nAguardando primeiro evento de Uber, 99 ou inDrive."
         }
-        return "Diagnóstico: $connText\nÚltimo evento: $time · $pkg\nDetalhe: $note"
+        return "Status: $connText\nÚltimo app: $time · $pkg\n$note"
     }
 }

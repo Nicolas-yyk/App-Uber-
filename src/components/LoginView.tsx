@@ -53,7 +53,7 @@ export function LoginView({ onSignIn, error, darkMode, onToggleTheme }: LoginVie
             Saiba quanto você lucra antes mesmo de aceitar a corrida.
           </h1>
           <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-400 mb-8 max-w-lg">
-            Controle faturamento, combustível, manutenção e odômetro em um só lugar. Use o semáforo de valores com leitura de captura de tela, alerta por voz e atalho direto para o mapa.
+            Controle faturamento, combustível, manutenção e odômetro em um só lugar. Use o semáforo de valores com leitura de captura de tela, sinal sonoro e atalho direto para o mapa.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 border-t border-slate-200 dark:border-[#232E3E] pt-7 mb-9">
@@ -78,9 +78,9 @@ export function LoginView({ onSignIn, error, darkMode, onToggleTheme }: LoginVie
             <div className="flex items-start gap-3">
               <Volume2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
               <div>
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Alerta por voz e áudio</h2>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Sinal sonoro discreto</h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Aviso falado em português e bipes distintos para você manter os olhos na via.
+                  Bipes distintos por cor do semáforo para você manter os olhos na via.
                 </p>
               </div>
             </div>

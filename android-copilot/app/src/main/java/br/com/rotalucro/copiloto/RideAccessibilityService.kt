@@ -36,7 +36,14 @@ class RideAccessibilityService : AccessibilityService() {
         val roots = collectTargetRoots(eventPkg)
         if (roots.isEmpty()) return
 
-        val prefs = PrefsStore.load(this)
+        val basePrefs = PrefsStore.load(this)
+        val effCost = FinanceCalculator.effectiveCostPerKm(
+            basePrefs,
+            LocalDataStore.loadRides(this),
+            LocalDataStore.loadExpenses(this),
+            LocalDataStore.loadShifts(this)
+        )
+        val prefs = basePrefs.copy(costPerKm = effCost)
         var lastSampleText = ""
         var activePkg = eventPkg ?: ""
 
@@ -52,7 +59,7 @@ class RideAccessibilityService : AccessibilityService() {
 
             val offer = RideOfferParser.parse(texts, pkg, prefs) ?: continue
 
-            // Evita disparar voz repetida enquanto a mesma oferta continua na tela
+            // Evita disparar alerta repetido enquanto a mesma oferta continua na tela
             if (offer.signature == lastSignature && (now - lastShownAt) < 12_000L) {
                 return
             }
@@ -120,10 +127,13 @@ class RideAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 2. Todas as janelas interativas (captura popups/overlays de oferta da 99/Uber)
+        // 2. Todas as janelas interativas de apps (captura popups/overlays de oferta da 99/Uber/inDrive)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             try {
                 windows?.forEach { win ->
+                    if (win.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        return@forEach
+                    }
                     val root = win.root ?: return@forEach
                     val pkg = root.packageName?.toString() ?: return@forEach
                     if (pkg in TARGET_PACKAGES) {
@@ -145,6 +155,8 @@ class RideAccessibilityService : AccessibilityService() {
 
     private fun collectTexts(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int) {
         if (node == null || depth > 35 || out.size > 400) return
+        // Ignora nós ocultos/fora da tela (ex: cards antigos atrás do popup do inDrive)
+        if (!node.isVisibleToUser) return
         val text = node.text?.toString()?.trim()
         if (!text.isNullOrEmpty() && text.length <= 240) {
             out.add(text)

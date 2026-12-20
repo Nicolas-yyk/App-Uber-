@@ -51,52 +51,11 @@ export function playSemaphoreChime(rating: SemaphoreRating): void {
   }
 }
 
-export function speakText(text: string, rate = 1.05): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'pt-BR';
-    utterance.rate = Math.max(0.6, Math.min(1.6, rate));
-    utterance.pitch = 1;
-    const voices = window.speechSynthesis.getVoices();
-    const ptVoice = voices.find((v) => v.lang.toLowerCase().startsWith('pt-br')) || voices.find((v) => v.lang.toLowerCase().startsWith('pt'));
-    if (ptVoice) utterance.voice = ptVoice;
-    window.speechSynthesis.speak(utterance);
-  } catch {
-    // Ignore browser speech synthesis failures
-  }
-}
-
-function spokenBRL(val: number): string {
-  const abs = Math.abs(val);
-  const reais = Math.floor(abs);
-  const centavos = Math.round((abs - reais) * 100);
-  const sign = val < 0 ? 'prejuízo de ' : '';
-  if (centavos === 0) return `${sign}${reais} reais`;
-  return `${sign}${reais} e ${String(centavos).padStart(2, '0')}`;
-}
-
 export function announceOffer(
   evaluation: OfferEvaluation,
-  opts: { voiceEnabled: boolean; chimeEnabled: boolean; voiceRate: number },
+  opts: { chimeEnabled: boolean },
 ): void {
   if (opts.chimeEnabled) {
     playSemaphoreChime(evaluation.rating);
   }
-  if (!opts.voiceEnabled) return;
-
-  const statusText =
-    evaluation.rating === 'green'
-      ? 'Corrida verde! Aceitar.'
-      : evaluation.rating === 'yellow'
-        ? 'Corrida amarela! Avalie.'
-        : 'Corrida vermelha! Recusar.';
-
-  const message =
-    `${statusText} ${spokenBRL(evaluation.pricePerKm)} por quilômetro, ` +
-    `${Math.round(evaluation.pricePerHour)} reais por hora, ` +
-    `lucro líquido de ${spokenBRL(evaluation.netProfit)}.`;
-
-  window.setTimeout(() => speakText(message, opts.voiceRate), opts.chimeEnabled ? 300 : 0);
 }

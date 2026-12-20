@@ -78,6 +78,8 @@ app.post('/api/analyze-offer', async (req, res) => {
         'Analise a captura de tela e extraia os valores numéricos exatos em reais (R$), quilômetros (km) e minutos (min). ' +
         'Separe claramente a distância/tempo até o embarque (pickup) da distância/tempo da viagem (trip). ' +
         'Se aparecer um card de oferta da 99 ou Uber (ex: "7 min (2,2 km)" seguido de "25 min (12 km)"), o primeiro é pickup e o segundo é trip. ' +
+        'Converta sempre distâncias em metros para km (ex: "940 m" = 0.94, "574 m" = 0.574, "427 m" = 0.427). ' +
+        'No inDrive, use o valor do botão "Aceitar por R$ X" (ignore os botões de contraproposta em "Ofereça sua tarifa"). ' +
         'Se algum campo não aparecer na imagem, use 0 para números opcionais e string vazia para textos. ' +
         'Ignore eventuais barras flutuantes de terceiros sobrepostas e leia diretamente o cartão de oferta do app. ' +
         'Responda apenas no formato JSON solicitado, em português do Brasil.',
