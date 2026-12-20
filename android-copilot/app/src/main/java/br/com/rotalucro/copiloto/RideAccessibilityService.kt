@@ -13,6 +13,18 @@ class RideAccessibilityService : AccessibilityService() {
     private var lastShownAt: Long = 0L
     private var lastDiagAt: Long = 0L
 
+    // Controle de oferta pendente -> aceita -> cancelada
+    private var pendingOffer: EvaluatedOffer? = null
+    private var pendingHistoryId: String = ""
+    private var pendingPkg: String = ""
+    private var pendingSeenAt: Long = 0L
+
+    private var lastAutoLoggedRideId: String = ""
+    private var lastAutoLoggedHistoryId: String = ""
+    private var lastAutoLoggedSignature: String = ""
+    private var lastAutoLoggedAt: Long = 0L
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         isConnected = true
@@ -57,41 +69,146 @@ class RideAccessibilityService : AccessibilityService() {
                 lastSampleText = texts.take(10).joinToString(" | ")
             }
 
-            val offer = RideOfferParser.parse(texts, pkg, prefs) ?: continue
+            val offer = RideOfferParser.parse(texts, pkg, prefs)
+            if (offer != null) {
+                if (offer.signature == lastSignature && (now - lastShownAt) < 12_000L) {
+                    return
+                }
 
-            // Evita disparar alerta repetido enquanto a mesma oferta continua na tela
-            if (offer.signature == lastSignature && (now - lastShownAt) < 12_000L) {
-                return
-            }
+                lastSignature = offer.signature
+                lastShownAt = now
+                val historyId = PrefsStore.appendHistory(this, offer)
 
-            lastSignature = offer.signature
-            lastShownAt = now
-            PrefsStore.appendHistory(this, offer)
-            PrefsStore.saveDiag(
-                this,
-                pkg,
-                "OFERTA DETECTADA: R$ %.2f · %.1f km · %d min".format(
-                    java.util.Locale.US,
-                    offer.fare,
-                    offer.totalKm,
-                    offer.totalMinutes
+                // Guarda como oferta pendente para detectar aceite automático em até 90s
+                pendingOffer = offer
+                pendingHistoryId = historyId
+                pendingPkg = pkg
+                pendingSeenAt = now
+
+                PrefsStore.saveDiag(
+                    this,
+                    pkg,
+                    "OFERTA: R$ %.2f · %.1f km · %d min".format(
+                        java.util.Locale.US,
+                        offer.fare,
+                        offer.totalKm,
+                        offer.totalMinutes
+                    )
                 )
-            )
-            lastDiagAt = now
+                lastDiagAt = now
 
-            if (!Settings.canDrawOverlays(this)) {
-                PrefsStore.saveDiag(this, pkg, "Erro: permissão de janela flutuante desativada.")
+                if (!Settings.canDrawOverlays(this)) {
+                    PrefsStore.saveDiag(this, pkg, "Erro: permissão de janela flutuante desativada.")
+                    return
+                }
+
+                launchOverlay(pkg, offer)
                 return
             }
 
-            launchOverlay(pkg, offer)
-            return
+            // Verifica transição de estado (expirou / aceita / cancelada)
+            if (basePrefs.autoLogEnabled) {
+                val hasFreshPending = pendingOffer != null &&
+                    pendingPkg == pkg &&
+                    (now - pendingSeenAt) <= PENDING_TIMEOUT_MS
+                val hasRecentAuto = lastAutoLoggedRideId.isNotEmpty() &&
+                    (now - lastAutoLoggedAt) <= CANCEL_WINDOW_MS
+
+                if (hasFreshPending || hasRecentAuto) {
+                    when (RideStateDetector.detect(texts, hasFreshPending, hasRecentAuto, false)) {
+                        TripTransition.OFFER_EXPIRED -> {
+                            clearPending()
+                            PrefsStore.saveDiag(this, pkg, "Oferta expirou (não registrada).")
+                            lastDiagAt = now
+                            return
+                        }
+                        TripTransition.RIDE_ACCEPTED -> {
+                            val accepted = pendingOffer
+                            if (accepted != null &&
+                                !(accepted.signature == lastAutoLoggedSignature && (now - lastAutoLoggedAt) < DUPLICATE_AUTO_LOG_MS)
+                            ) {
+                                val rideId = "auto_$now"
+                                LocalDataStore.addRide(
+                                    this,
+                                    RideEntry(
+                                        id = rideId,
+                                        date = FinanceCalculator.todayIso(now),
+                                        platform = accepted.platform,
+                                        fare = accepted.fare,
+                                        distanceKm = accepted.totalKm,
+                                        durationMin = accepted.totalMinutes,
+                                        status = "completed",
+                                        note = "Auto (aceita)"
+                                    )
+                                )
+                                if (pendingHistoryId.isNotEmpty()) {
+                                    PrefsStore.markHistoryStatus(this, pendingHistoryId, "completed")
+                                }
+                                lastAutoLoggedRideId = rideId
+                                lastAutoLoggedHistoryId = pendingHistoryId
+                                lastAutoLoggedSignature = accepted.signature
+                                lastAutoLoggedAt = now
+                                PrefsStore.saveDiag(
+                                    this,
+                                    pkg,
+                                    "ACEITA -> salva no Financeiro: R$ %.2f (%.1f km)".format(
+                                        java.util.Locale.US,
+                                        accepted.fare,
+                                        accepted.totalKm
+                                    )
+                                )
+                                lastDiagAt = now
+                                val msg = String.format(
+                                    java.util.Locale("pt", "BR"),
+                                    "RotaLucro: %s R$ %.2f salva no Financeiro!",
+                                    accepted.platform,
+                                    accepted.fare
+                                )
+                                mainHandler.post {
+                                    android.widget.Toast.makeText(applicationContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            clearPending()
+                            return
+                        }
+                        TripTransition.RIDE_CANCELED -> {
+                            if (lastAutoLoggedRideId.isNotEmpty()) {
+                                LocalDataStore.deleteRide(this, lastAutoLoggedRideId)
+                                if (lastAutoLoggedHistoryId.isNotEmpty()) {
+                                    PrefsStore.markHistoryStatus(this, lastAutoLoggedHistoryId, "rejected")
+                                }
+                                PrefsStore.saveDiag(this, pkg, "Corrida cancelada -> removida do Financeiro.")
+                                lastDiagAt = now
+                                lastAutoLoggedRideId = ""
+                                lastAutoLoggedHistoryId = ""
+                                mainHandler.post {
+                                    android.widget.Toast.makeText(
+                                        applicationContext,
+                                        "RotaLucro: corrida cancelada removida do Financeiro.",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                            clearPending()
+                            return
+                        }
+                        TripTransition.NONE -> {}
+                    }
+                }
+            }
         }
 
         if (now - lastDiagAt > 2_500L && lastSampleText.isNotEmpty()) {
             lastDiagAt = now
             PrefsStore.saveDiag(this, activePkg, "Sem oferta reconhecida: $lastSampleText")
         }
+    }
+
+    private fun clearPending() {
+        pendingOffer = null
+        pendingHistoryId = ""
+        pendingPkg = ""
+        pendingSeenAt = 0L
     }
 
     private fun launchOverlay(pkg: String, offer: EvaluatedOffer) {
@@ -175,6 +292,10 @@ class RideAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         var isConnected: Boolean = false
+
+        private const val PENDING_TIMEOUT_MS = 90_000L
+        private const val CANCEL_WINDOW_MS = 15 * 60_000L
+        private const val DUPLICATE_AUTO_LOG_MS = 5 * 60_000L
 
         private val TARGET_PACKAGES = setOf(
             "com.ubercab.driver",

@@ -19,6 +19,7 @@ data class CopilotPrefs(
     val vehicleLabel: String = "",
     val preferredMapApp: String = "google_maps",
     val chimeEnabled: Boolean = true,
+    val autoLogEnabled: Boolean = true,
     val overlayX: Int = 24,
     val overlayY: Int = 180
 )
@@ -57,6 +58,7 @@ object PrefsStore {
             vehicleLabel = sp.getString("vehicle_label", "") ?: "",
             preferredMapApp = sp.getString("map_app", "google_maps") ?: "google_maps",
             chimeEnabled = sp.getBoolean("chime_enabled", true),
+            autoLogEnabled = sp.getBoolean("auto_log_enabled", true),
             overlayX = sp.getInt("overlay_x", 24),
             overlayY = sp.getInt("overlay_y", 180)
         )
@@ -75,6 +77,7 @@ object PrefsStore {
             .putString("vehicle_label", prefs.vehicleLabel.trim().take(60))
             .putString("map_app", prefs.preferredMapApp)
             .putBoolean("chime_enabled", prefs.chimeEnabled)
+            .putBoolean("auto_log_enabled", prefs.autoLogEnabled)
             .putInt("overlay_x", prefs.overlayX)
             .putInt("overlay_y", prefs.overlayY)
             .apply()
@@ -87,7 +90,7 @@ object PrefsStore {
             .apply()
     }
 
-    fun appendHistory(context: Context, offer: EvaluatedOffer) {
+    fun appendHistory(context: Context, offer: EvaluatedOffer): String {
         val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val arr = try {
             JSONArray(sp.getString(HISTORY_KEY, "[]"))
@@ -96,9 +99,10 @@ object PrefsStore {
         }
 
         val nowMs = System.currentTimeMillis()
+        val entryId = "det_$nowMs"
         val nowStr = SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR")).format(Date(nowMs))
         val obj = JSONObject()
-            .put("id", "det_$nowMs")
+            .put("id", entryId)
             .put("ts", nowMs)
             .put("time", nowStr)
             .put("platform", offer.platform)
@@ -118,6 +122,7 @@ object PrefsStore {
             updated.put(arr.getJSONObject(i))
         }
         sp.edit().putString(HISTORY_KEY, updated.toString()).apply()
+        return entryId
     }
 
     fun loadHistory(context: Context): List<DetectedOfferEntry> {

@@ -146,4 +146,53 @@ class RideOfferParserTest {
         assertEquals(0.80, summary.effectiveCostPerKm, 0.01)
         assertEquals(30, summary.goalProgressPercent)
     }
+
+    @Test
+    fun detectAccepted99Offer() {
+        val nodes = listOf("Confirmar chegada", "A caminho do passageiro", "R. das Flores, 120")
+        val res = RideStateDetector.detect(nodes, hasPendingOffer = true, hasRecentAutoLoggedRide = false, isCurrentScreenAnOffer = false)
+        assertEquals(TripTransition.RIDE_ACCEPTED, res)
+    }
+
+    @Test
+    fun detectExpired99Offer() {
+        val nodes = listOf("A solicitação de corrida expirou", "Buscando")
+        val res = RideStateDetector.detect(nodes, hasPendingOffer = true, hasRecentAutoLoggedRide = false, isCurrentScreenAnOffer = false)
+        assertEquals(TripTransition.OFFER_EXPIRED, res)
+    }
+
+    @Test
+    fun detectAcceptedUberOffer() {
+        val nodes = listOf("Indo buscar", "Iniciar viagem", "3 min")
+        val res = RideStateDetector.detect(nodes, hasPendingOffer = true, hasRecentAutoLoggedRide = false, isCurrentScreenAnOffer = false)
+        assertEquals(TripTransition.RIDE_ACCEPTED, res)
+    }
+
+    @Test
+    fun detectAcceptedInDriveOffer() {
+        val nodes = listOf("Estou aqui", "Passageiro a bordo", "Rua Catanduva, 977")
+        val res = RideStateDetector.detect(nodes, hasPendingOffer = true, hasRecentAutoLoggedRide = false, isCurrentScreenAnOffer = false)
+        assertEquals(TripTransition.RIDE_ACCEPTED, res)
+    }
+
+    @Test
+    fun doesNotAcceptWhileStillShowingInDriveOfferCard() {
+        val nodes = listOf("Pedido de viagem", "Aceitar por R$ 10", "Ofereça sua tarifa", "Estou aqui")
+        val res = RideStateDetector.detect(nodes, hasPendingOffer = true, hasRecentAutoLoggedRide = false, isCurrentScreenAnOffer = false)
+        assertEquals(TripTransition.NONE, res)
+    }
+
+    @Test
+    fun detectCanceledRecentAutoLoggedRide() {
+        val nodes = listOf("O passageiro cancelou", "Buscando")
+        val res = RideStateDetector.detect(nodes, hasPendingOffer = false, hasRecentAutoLoggedRide = true, isCurrentScreenAnOffer = false)
+        assertEquals(TripTransition.RIDE_CANCELED, res)
+    }
+
+    @Test
+    fun ignores99IdleHomeScreen() {
+        val nodes = listOf("Solicitações (3)", "99 Abastece", "Buscando")
+        val res = RideStateDetector.detect(nodes, hasPendingOffer = true, hasRecentAutoLoggedRide = false, isCurrentScreenAnOffer = false)
+        assertEquals(TripTransition.NONE, res)
+    }
 }

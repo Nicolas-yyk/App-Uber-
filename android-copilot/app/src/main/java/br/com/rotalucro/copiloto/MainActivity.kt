@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etCostKm: EditText
     private lateinit var etVehicle: EditText
     private lateinit var cbAutoCost: CheckBox
+    private lateinit var cbAutoLog: CheckBox
     private lateinit var cbChime: CheckBox
     private lateinit var cbWaze: CheckBox
 
@@ -139,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         etCostKm = findViewById(R.id.et_cost_km)
         etVehicle = findViewById(R.id.et_vehicle)
         cbAutoCost = findViewById(R.id.cb_auto_cost)
+        cbAutoLog = findViewById(R.id.cb_auto_log)
         cbChime = findViewById(R.id.cb_chime)
         cbWaze = findViewById(R.id.cb_waze)
     }
@@ -438,7 +440,7 @@ class MainActivity : AppCompatActivity() {
 
         if (item.loggedStatus.isNotEmpty()) {
             val statusLbl = TextView(this).apply {
-                text = if (item.loggedStatus == "completed") "✓ Salva como corrida feita" else "✕ Registrada como recusada"
+                text = if (item.loggedStatus == "completed") "✓ Salva como corrida feita" else "✕ Recusada / cancelada"
                 setTextColor(Color.parseColor(if (item.loggedStatus == "completed") "#A3E635" else "#94A3B8"))
                 textSize = 11f
             }
@@ -814,6 +816,7 @@ class MainActivity : AppCompatActivity() {
         etCostKm.setText(String.format(Locale.US, "%.2f", p.costPerKm))
         etVehicle.setText(p.vehicleLabel)
         cbAutoCost.isChecked = p.costMode == "auto"
+        cbAutoLog.isChecked = p.autoLogEnabled
         cbChime.isChecked = p.chimeEnabled
         cbWaze.isChecked = p.preferredMapApp == "waze"
     }
@@ -831,6 +834,7 @@ class MainActivity : AppCompatActivity() {
             costMode = if (cbAutoCost.isChecked) "auto" else "manual",
             vehicleLabel = etVehicle.text.toString().trim(),
             chimeEnabled = cbChime.isChecked,
+            autoLogEnabled = cbAutoLog.isChecked,
             preferredMapApp = if (cbWaze.isChecked) "waze" else "google_maps"
         )
     }

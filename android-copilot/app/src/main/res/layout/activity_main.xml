@@ -40,7 +40,7 @@
                 android:id="@+id/tv_header_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Gestor &amp; Copiloto · v2.0"
+                android:text="Gestor &amp; Copiloto · v2.1"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -940,6 +940,15 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:text="Calcular custo/km automático (despesas ÷ km)"
+                        android:textColor="#E2E8F0"
+                        android:textSize="12sp" />
+
+                    <CheckBox
+                        android:id="@+id/cb_auto_log"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="Registrar corridas aceitas automaticamente no Financeiro"
                         android:textColor="#E2E8F0"
                         android:textSize="12sp" />
 
