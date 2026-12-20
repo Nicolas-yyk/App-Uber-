@@ -1,0 +1,319 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core security helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidStringMax(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // Entity blueprint: DriverProfile
+    function isValidDriverProfile(data, userId) {
+      return data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        isValidStringMax(data.vehicleLabel, 80) &&
+        data.fuelType in ['gasolina', 'etanol', 'gnv', 'diesel', 'eletrico', 'hibrido'] &&
+        data.costPerKmMode in ['manual', 'auto'] &&
+        isNumberInRange(data.manualCostPerKm, 0, 20) &&
+        isNumberInRange(data.greenMinPerKm, 0.1, 50) &&
+        isNumberInRange(data.greenMinPerHour, 1, 500) &&
+        isNumberInRange(data.yellowMinPerKm, 0.1, 50) &&
+        isNumberInRange(data.yellowMinPerHour, 1, 500) &&
+        isNumberInRange(data.minFare, 0, 500) &&
+        isNumberInRange(data.minRating, 0, 5) &&
+        isNumberInRange(data.dailyGoal, 0, 10000) &&
+        isNumberInRange(data.monthlyGoal, 0, 200000) &&
+        data.voiceEnabled is bool &&
+        data.chimeEnabled is bool &&
+        isNumberInRange(data.voiceRate, 0.6, 1.6) &&
+        data.preferredMapApp in ['google_maps', 'waze'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Entity blueprint: Ride
+    function isValidRide(data, userId) {
+      return data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.platform in ['uber', '99', 'indrive', 'particular', 'outro'] &&
+        isValidDateString(data.date) &&
+        isNumberInRange(data.fare, 0.01, 10000) &&
+        isNumberInRange(data.tip, 0, 5000) &&
+        isNumberInRange(data.tripDistanceKm, 0.1, 1000) &&
+        isNumberInRange(data.pickupDistanceKm, 0, 200) &&
+        isNumberInRange(data.tripDurationMin, 1, 1440) &&
+        isNumberInRange(data.pickupDurationMin, 0, 180) &&
+        isNumberInRange(data.costPerKmUsed, 0, 20) &&
+        isNumberInRange(data.netProfit, -10000, 15000) &&
+        isNumberInRange(data.pricePerKm, 0, 1000) &&
+        isNumberInRange(data.pricePerHour, 0, 5000) &&
+        data.rating in ['green', 'yellow', 'red'] &&
+        data.status in ['accepted', 'rejected', 'completed'] &&
+        isValidStringMax(data.origin, 120) &&
+        isValidStringMax(data.destination, 120) &&
+        isNumberInRange(data.passengerRating, 0, 5) &&
+        isValidStringMax(data.notes, 300) &&
+        data.hasLocalScreenshot is bool &&
+        data.source in ['manual', 'copilot', 'screenshot'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Entity blueprint: Expense
+    function isValidExpense(data, userId) {
+      return data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        isValidDateString(data.date) &&
+        data.category in ['combustivel', 'manutencao', 'aluguel', 'seguro', 'lavagem', 'pedagio', 'alimentacao', 'internet', 'outros'] &&
+        isNumberInRange(data.amount, 0.01, 50000) &&
+        isValidStringMax(data.description, 160) &&
+        isNumberInRange(data.fuelLiters, 0, 500) &&
+        isNumberInRange(data.fuelPricePerLiter, 0, 50) &&
+        data.fuelType in ['gasolina', 'etanol', 'gnv', 'diesel', 'eletrico', 'na'] &&
+        isNumberInRange(data.odometerKm, 0, 2000000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Entity blueprint: Shift
+    function isValidShift(data, userId) {
+      return data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        isValidDateString(data.date) &&
+        isNumberInRange(data.startKm, 0, 2000000) &&
+        isNumberInRange(data.endKm, 0, 2000000) &&
+        data.endKm >= data.startKm &&
+        isNumberInRange(data.totalKm, 0, 5000) &&
+        isNumberInRange(data.durationMinutes, 1, 1440) &&
+        data.platform in ['uber', '99', 'indrive', 'misto'] &&
+        isValidStringMax(data.notes, 240) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Drivers profile collection
+    match /drivers/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'ownerId', 'displayName', 'vehicleLabel', 'fuelType', 'costPerKmMode',
+          'manualCostPerKm', 'greenMinPerKm', 'greenMinPerHour', 'yellowMinPerKm',
+          'yellowMinPerHour', 'minFare', 'minRating', 'dailyGoal', 'monthlyGoal',
+          'voiceEnabled', 'chimeEnabled', 'voiceRate', 'preferredMapApp',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'displayName', 'vehicleLabel', 'fuelType', 'costPerKmMode',
+          'manualCostPerKm', 'greenMinPerKm', 'greenMinPerHour', 'yellowMinPerKm',
+          'yellowMinPerHour', 'minFare', 'minRating', 'dailyGoal', 'monthlyGoal',
+          'voiceEnabled', 'chimeEnabled', 'voiceRate', 'preferredMapApp',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidDriverProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        isValidDriverProfile(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'vehicleLabel', 'fuelType', 'costPerKmMode',
+          'manualCostPerKm', 'greenMinPerKm', 'greenMinPerHour', 'yellowMinPerKm',
+          'yellowMinPerHour', 'minFare', 'minRating', 'dailyGoal', 'monthlyGoal',
+          'voiceEnabled', 'chimeEnabled', 'voiceRate', 'preferredMapApp', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // Rides subcollection
+      match /rides/{rideId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(rideId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(rideId) &&
+          incoming().keys().hasAll([
+            'ownerId', 'platform', 'date', 'fare', 'tip', 'tripDistanceKm',
+            'pickupDistanceKm', 'tripDurationMin', 'pickupDurationMin',
+            'costPerKmUsed', 'netProfit', 'pricePerKm', 'pricePerHour',
+            'rating', 'status', 'origin', 'destination', 'passengerRating',
+            'notes', 'hasLocalScreenshot', 'source', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'ownerId', 'platform', 'date', 'fare', 'tip', 'tripDistanceKm',
+            'pickupDistanceKm', 'tripDurationMin', 'pickupDurationMin',
+            'costPerKmUsed', 'netProfit', 'pricePerKm', 'pricePerHour',
+            'rating', 'status', 'origin', 'destination', 'passengerRating',
+            'notes', 'hasLocalScreenshot', 'source', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidRide(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/drivers/$(userId));
+
+        allow update: if isVerified() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(rideId) &&
+          isValidRide(incoming(), userId) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'platform', 'date', 'fare', 'tip', 'tripDistanceKm',
+            'pickupDistanceKm', 'tripDurationMin', 'pickupDurationMin',
+            'costPerKmUsed', 'netProfit', 'pricePerKm', 'pricePerHour',
+            'rating', 'status', 'origin', 'destination', 'passengerRating',
+            'notes', 'hasLocalScreenshot', 'source', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(rideId) &&
+          existing().ownerId == request.auth.uid;
+      }
+
+      // Expenses subcollection
+      match /expenses/{expenseId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(expenseId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(expenseId) &&
+          incoming().keys().hasAll([
+            'ownerId', 'date', 'category', 'amount', 'description',
+            'fuelLiters', 'fuelPricePerLiter', 'fuelType', 'odometerKm',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'ownerId', 'date', 'category', 'amount', 'description',
+            'fuelLiters', 'fuelPricePerLiter', 'fuelType', 'odometerKm',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidExpense(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/drivers/$(userId));
+
+        allow update: if isVerified() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(expenseId) &&
+          isValidExpense(incoming(), userId) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'category', 'amount', 'description',
+            'fuelLiters', 'fuelPricePerLiter', 'fuelType', 'odometerKm', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(expenseId) &&
+          existing().ownerId == request.auth.uid;
+      }
+
+      // Shifts subcollection
+      match /shifts/{shiftId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(shiftId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(shiftId) &&
+          incoming().keys().hasAll([
+            'ownerId', 'date', 'startKm', 'endKm', 'totalKm',
+            'durationMinutes', 'platform', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'ownerId', 'date', 'startKm', 'endKm', 'totalKm',
+            'durationMinutes', 'platform', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidShift(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/drivers/$(userId));
+
+        allow update: if isVerified() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(shiftId) &&
+          isValidShift(incoming(), userId) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'startKm', 'endKm', 'totalKm',
+            'durationMinutes', 'platform', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(shiftId) &&
+          existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "RotaLucro",
+  "description": "Gestor financeiro e copiloto de corridas para motoristas de aplicativo com semáforo de valores, leitura de captura de tela, alertas por voz, controle de despesas e quilometragem.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
