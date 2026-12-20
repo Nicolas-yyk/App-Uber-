@@ -23,7 +23,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Monitor automático em tempo real sobre Uber, 99 e inDrive."
+            android:text="Monitor automático v1.1 sobre Uber, 99 e inDrive."
             android:textColor="@color/text_secondary"
             android:textSize="14sp" />
 
@@ -223,12 +223,33 @@
             android:textAllCaps="false"
             android:textColor="#CBD5E1" />
 
+        <!-- Diagnóstico ao vivo -->
+        <TextView
+            android:id="@+id/tv_diag"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@color/surface_dark"
+            android:fontFamily="monospace"
+            android:padding="14dp"
+            android:text="Diagnóstico aparecerá aqui."
+            android:textColor="@color/yellow_semaphore"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Dica Xiaomi/Redmi/POCO: em Configurações → Apps → RotaLucro Copiloto → Economia de bateria, escolha Sem restrições."
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
+
         <!-- Resumo do histórico detectado -->
         <TextView
             android:id="@+id/tv_history"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="12dp"
             android:background="@color/surface_dark"
             android:fontFamily="monospace"
             android:padding="14dp"

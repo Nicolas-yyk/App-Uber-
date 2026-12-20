@@ -10,7 +10,10 @@
 
     <queries>
         <package android:name="com.ubercab.driver" />
+        <package android:name="com.app99.driver" />
         <package android:name="com.taxis99.driver" />
+        <package android:name="com.didi.brazil.driver" />
+        <package android:name="com.didiglobal.driver" />
         <package android:name="sinet.startup.inDriver" />
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.waze" />

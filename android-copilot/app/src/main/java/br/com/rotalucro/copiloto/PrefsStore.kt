@@ -121,4 +121,25 @@ object PrefsStore {
         }
         return sb.toString().trim()
     }
+
+    fun saveDiag(context: Context, pkg: String, note: String) {
+        val now = SimpleDateFormat("HH:mm:ss", Locale("pt", "BR")).format(Date())
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString("diag_time", now)
+            .putString("diag_pkg", pkg)
+            .putString("diag_note", note.take(180))
+            .apply()
+    }
+
+    fun formatDiag(context: Context, connected: Boolean): String {
+        val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val time = sp.getString("diag_time", "") ?: ""
+        val pkg = sp.getString("diag_pkg", "") ?: ""
+        val note = sp.getString("diag_note", "") ?: ""
+        val connText = if (connected) "CONECTADO" else "DESCONECTADO (reativar acessibilidade)"
+        if (time.isEmpty()) {
+            return "Diagnóstico: $connText\nAguardando primeiro evento de Uber, 99 ou inDrive."
+        }
+        return "Diagnóstico: $connText\nÚltimo evento: $time · $pkg\nDetalhe: $note"
+    }
 }

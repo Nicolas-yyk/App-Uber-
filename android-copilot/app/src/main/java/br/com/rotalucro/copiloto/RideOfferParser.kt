@@ -53,19 +53,59 @@ data class EvaluatedOffer(
 }
 
 object RideOfferParser {
-    private val FARE_REGEX = Regex("""R\$\s*([0-9]{1,4}(?:[.,][0-9]{2}))""")
-    // Ex: "7 min (2,2 km)" ou "25 min (12 km)"
-    private val MIN_KM_REGEX = Regex("""(\d{1,3})\s*min\s*\(\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*km\s*\)""", RegexOption.IGNORE_CASE)
+    private val NON_BREAKING_SPACE = Regex("""[\u00A0\u202F]""")
+    private val FARE_REGEX = Regex("""R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]{1,4}(?:[.,][0-9]{2}))""")
+    // Ex: "3 min (427 m)", "7 min (2,2 km)", "25 min (12 km)" ou "7 min · 2,2 km"
+    private val MIN_DIST_REGEX = Regex(
+        """(\d{1,3})\s*(?:min|minutos?)\s*[\(\-·•]\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(km|m)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    // Ex: "1 h 05 min" ou "1h05m"
+    private val HOUR_MIN_REGEX = Regex("""(\d{1,2})\s*h\s*(\d{1,2})\s*(?:min|m)\b""", RegexOption.IGNORE_CASE)
     private val KM_ONLY_REGEX = Regex("""(\d{1,3}(?:[.,]\d{1,2})?)\s*km\b""", RegexOption.IGNORE_CASE)
-    private val MIN_ONLY_REGEX = Regex("""(\d{1,3})\s*min\b""", RegexOption.IGNORE_CASE)
-    private val RATING_REGEX = Regex("""\b([45][.,]\d{2})\b""")
+    // Metros apenas entre parênteses ou seguidos de "metros" para evitar confundir com número de rua
+    private val METERS_ONLY_REGEX = Regex("""\(\s*(\d{2,4})\s*m\s*\)|(\d{2,4})\s*metros?\b""", RegexOption.IGNORE_CASE)
+    private val MIN_ONLY_REGEX = Regex("""(\d{1,3})\s*(?:min|minutos?)\b""", RegexOption.IGNORE_CASE)
+    private val RATE_PER_UNIT_REGEX = Regex("""R\$\s*[0-9.,]+\s*/\s*(?:km|h|hora|min)""", RegexOption.IGNORE_CASE)
+    private val RATING_WITH_HINT_REGEX = Regex("""(?:★|⭐|nota)?\s*([345][.,]\d{2})\s*[·•\-]\s*\+?\d+\s*(?:corrida|viagem)""", RegexOption.IGNORE_CASE)
+    private val RATING_REGEX = Regex("""(?<![\d.,])([345][.,]\d{2})(?![\d.,])""")
+
+    private val PT_BR = Locale("pt", "BR")
 
     private fun toDoubleBR(raw: String): Double {
-        return raw.replace(",", ".").toDoubleOrNull() ?: 0.0
+        val cleaned = raw.trim()
+        val normalized = if (cleaned.contains(",") && cleaned.contains(".")) {
+            cleaned.replace(".", "").replace(",", ".")
+        } else {
+            cleaned.replace(",", ".")
+        }
+        return normalized.toDoubleOrNull() ?: 0.0
+    }
+
+    private fun normalize(text: String): String =
+        NON_BREAKING_SPACE.replace(text, " ").trim()
+
+    private fun isExcludedMonetaryLine(text: String): Boolean {
+        val tLow = text.lowercase(PT_BR)
+        return tLow.contains("/km") ||
+            tLow.contains("/h") ||
+            tLow.contains("/min") ||
+            tLow.contains("por km") ||
+            tLow.contains("por hora") ||
+            tLow.contains("espera") ||
+            tLow.contains("tarifa base") ||
+            tLow.contains("dinâmica incl") ||
+            tLow.contains("dinamica incl") ||
+            tLow.contains("bônus incl") ||
+            tLow.contains("bonus incl") ||
+            tLow.contains("incl.")
     }
 
     fun platformLabel(packageName: String): String = when (packageName) {
-        "com.taxis99.driver" -> "99"
+        "com.app99.driver",
+        "com.taxis99.driver",
+        "com.didi.brazil.driver",
+        "com.didiglobal.driver" -> "99"
         "sinet.startup.inDriver" -> "inDrive"
         else -> "Uber"
     }
@@ -138,55 +178,103 @@ object RideOfferParser {
 
     fun parse(nodeTexts: List<String>, packageName: String, prefs: CopilotPrefs): EvaluatedOffer? {
         if (nodeTexts.isEmpty()) return null
-        val joined = nodeTexts.joinToString(" | ")
+        val cleanedNodes = nodeTexts.map { normalize(it) }.filter { it.isNotEmpty() }
+        if (cleanedNodes.isEmpty()) return null
 
-        // Ignora telas que não têm indicador de oferta de corrida
-        val lower = joined.lowercase(Locale("pt", "BR"))
-        val hasOfferHint = lower.contains("r$") && (lower.contains("km") || lower.contains("min"))
+        // Junta nós quebrados como ["R$", "8,30"] em "R$ 8,30"
+        val mergedNodes = mutableListOf<String>()
+        var idx = 0
+        while (idx < cleanedNodes.size) {
+            val cur = cleanedNodes[idx]
+            if (cur == "R$" && idx + 1 < cleanedNodes.size) {
+                mergedNodes.add("R$ ${cleanedNodes[idx + 1]}")
+                idx += 2
+            } else if (cur.endsWith("R$") && idx + 1 < cleanedNodes.size) {
+                mergedNodes.add("$cur ${cleanedNodes[idx + 1]}")
+                idx += 2
+            } else {
+                mergedNodes.add(cur)
+                idx++
+            }
+        }
+
+        val joined = mergedNodes.joinToString(" | ")
+        val lower = joined.lowercase(PT_BR)
+        val hasOfferHint = lower.contains("r$") && (lower.contains("km") || lower.contains("min") || lower.contains(" m)"))
         if (!hasOfferHint) return null
 
-        // Extrai valores monetários — evita confundir bônus de espera longa ou R$/km com o valor principal
+        // Extrai valores monetários — evita confundir R$/km, espera longa ou tarifa base dinâmica
         val fares = mutableListOf<Double>()
-        for (text in nodeTexts) {
-            val tLow = text.lowercase(Locale("pt", "BR"))
-            if (tLow.contains("/km") || tLow.contains("/h") || tLow.contains("espera")) continue
-            FARE_REGEX.findAll(text).forEach { m ->
+        for (text in mergedNodes) {
+            if (text.length <= 70 && isExcludedMonetaryLine(text)) continue
+            val sanitizedText = RATE_PER_UNIT_REGEX.replace(text, " ")
+            FARE_REGEX.findAll(sanitizedText).forEach { m ->
                 val v = toDoubleBR(m.groupValues[1])
                 if (v in 4.0..2000.0) fares.add(v)
             }
         }
         val mainFare = fares.maxOrNull() ?: return null
 
-        // Extrai pares combinados "7 min (2,2 km)" + "25 min (12 km)" (padrão 99 e Uber)
-        val combinedMatches = MIN_KM_REGEX.findAll(joined).toList()
+        // Remove valores R$/km antes de procurar distâncias (evita confundir R$4,94/km com distância)
+        val sanitizedForDist = RATE_PER_UNIT_REGEX.replace(joined, " ")
+
+        // Extrai pares combinados "3 min (427 m)" + "3 min (1,2 km)" ou "7 min (2,2 km)" + "25 min (12 km)"
+        val combinedMatches = MIN_DIST_REGEX.findAll(sanitizedForDist).toList()
         var totalMinutes = 0
         var totalKm = 0.0
 
         if (combinedMatches.isNotEmpty()) {
             for (m in combinedMatches.take(2)) {
                 totalMinutes += m.groupValues[1].toIntOrNull() ?: 0
-                totalKm += toDoubleBR(m.groupValues[2])
+                val rawDist = toDoubleBR(m.groupValues[2])
+                val unit = m.groupValues[3].lowercase(PT_BR)
+                totalKm += if (unit == "m") rawDist / 1000.0 else rawDist
             }
         } else {
-            val kms = KM_ONLY_REGEX.findAll(joined)
+            val kms = KM_ONLY_REGEX.findAll(sanitizedForDist)
                 .map { toDoubleBR(it.groupValues[1]) }
                 .filter { it in 0.2..500.0 }
                 .toList()
-            val mins = MIN_ONLY_REGEX.findAll(joined)
-                .mapNotNull { it.groupValues[1].toIntOrNull() }
-                .filter { it in 1..480 }
+            val metersKm = METERS_ONLY_REGEX.findAll(sanitizedForDist)
+                .mapNotNull { m ->
+                    val raw = m.groupValues[1].ifEmpty { m.groupValues[2] }
+                    raw.toDoubleOrNull()?.div(1000.0)
+                }
+                .filter { it in 0.05..2.5 }
                 .toList()
 
-            if (kms.isEmpty() || mins.isEmpty()) return null
-            totalKm = if (kms.size >= 2) kms.take(2).sum() else kms.first()
+            val hourMins = HOUR_MIN_REGEX.findAll(sanitizedForDist)
+                .map { m -> (m.groupValues[1].toIntOrNull() ?: 0) * 60 + (m.groupValues[2].toIntOrNull() ?: 0) }
+                .toList()
+            val mins = if (hourMins.isNotEmpty()) {
+                hourMins
+            } else {
+                MIN_ONLY_REGEX.findAll(sanitizedForDist)
+                    .mapNotNull { it.groupValues[1].toIntOrNull() }
+                    .filter { it in 1..480 }
+                    .toList()
+            }
+
+            val allDists = metersKm + kms
+            if (allDists.isEmpty() || mins.isEmpty()) return null
+            totalKm = if (allDists.size >= 2) allDists.take(2).sum() else allDists.first()
             totalMinutes = if (mins.size >= 2) mins.take(2).sum() else mins.first()
         }
 
-        if (totalKm < 0.3 || totalMinutes < 1) return null
+        if (totalKm < 0.2 || totalMinutes < 1) return null
 
-        val passengerRating = RATING_REGEX.findAll(joined)
-            .map { toDoubleBR(it.groupValues[1]) }
-            .firstOrNull { it in 4.0..5.0 } ?: 0.0
+        // Extrai nota do passageiro sem confundir com R$4,94/km ou R$3,05
+        val hintedRating = RATING_WITH_HINT_REGEX.find(joined)?.groupValues?.get(1)?.let { toDoubleBR(it) }
+        val passengerRating = if (hintedRating != null && hintedRating in 3.0..5.0) {
+            hintedRating
+        } else {
+            val sanitizedForRating = mergedNodes
+                .filterNot { isExcludedMonetaryLine(it) || it.contains("R$") }
+                .joinToString(" | ")
+            RATING_REGEX.findAll(sanitizedForRating)
+                .map { toDoubleBR(it.groupValues[1]) }
+                .firstOrNull { it in 3.5..5.0 } ?: 0.0
+        }
 
         return evaluate(
             platform = platformLabel(packageName),

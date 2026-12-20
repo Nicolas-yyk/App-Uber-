@@ -19,6 +19,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tvOverlayStatus: TextView
     private lateinit var tvAccessibilityStatus: TextView
+    private lateinit var tvDiag: TextView
     private lateinit var tvHistory: TextView
     private lateinit var etGreenKm: EditText
     private lateinit var etYellowKm: EditText
@@ -34,6 +35,7 @@ class MainActivity : AppCompatActivity() {
 
         tvOverlayStatus = findViewById(R.id.tv_overlay_status)
         tvAccessibilityStatus = findViewById(R.id.tv_accessibility_status)
+        tvDiag = findViewById(R.id.tv_diag)
         tvHistory = findViewById(R.id.tv_history)
         etGreenKm = findViewById(R.id.et_green_km)
         etYellowKm = findViewById(R.id.et_yellow_km)
@@ -100,6 +102,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissionStatus()
+        tvDiag.text = PrefsStore.formatDiag(this, RideAccessibilityService.isConnected)
         tvHistory.text = PrefsStore.formatHistorySummary(this)
     }
 
