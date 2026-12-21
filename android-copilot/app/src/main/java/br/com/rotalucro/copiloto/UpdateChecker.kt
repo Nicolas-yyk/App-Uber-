@@ -20,7 +20,6 @@ object UpdateChecker {
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
 
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val VERSION_NUM_REGEX = Regex("""(\d+)\.(\d+)(?:\.(\d+))?""")
 
     fun checkAsync(currentVersionName: String, onResult: (UpdateInfo?, Boolean) -> Unit) {
@@ -32,7 +31,7 @@ object UpdateChecker {
                 failed = true
                 null
             }
-            mainHandler.post { onResult(info, failed) }
+            Handler(Looper.getMainLooper()).post { onResult(info, failed) }
         }.start()
     }
 
