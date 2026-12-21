@@ -204,12 +204,16 @@ object PrefsStore {
             .apply()
     }
 
-    fun formatDiag(context: Context, connected: Boolean): String {
+    fun formatDiag(context: Context, connected: Boolean, accessSettingEnabled: Boolean = false): String {
         val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val time = sp.getString("diag_time", "") ?: ""
         val pkg = sp.getString("diag_pkg", "") ?: ""
         val note = sp.getString("diag_note", "") ?: ""
-        val connText = if (connected) "CONECTADO" else "DESCONECTADO (reativar acessibilidade)"
+        val connText = when {
+            connected -> "CONECTADO E ATIVO"
+            accessSettingEnabled -> "PERMISSÃO ATIVA · aguardando evento (se não ler, desligue e ligue a Acessibilidade)"
+            else -> "DESCONECTADO (ativar Acessibilidade)"
+        }
         if (time.isEmpty()) {
             return "Status: $connText\nAguardando primeiro evento de Uber, 99 ou inDrive."
         }

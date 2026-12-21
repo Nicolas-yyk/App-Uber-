@@ -37,6 +37,11 @@ class RideAccessibilityService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
+    override fun onDestroy() {
+        isConnected = false
+        super.onDestroy()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         isConnected = true
         val eventPkg = event?.packageName?.toString()

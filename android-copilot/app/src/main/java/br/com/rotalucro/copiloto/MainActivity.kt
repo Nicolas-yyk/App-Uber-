@@ -23,6 +23,8 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.ImageViewCompat
 import java.util.Locale
 
@@ -97,6 +99,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root_main)) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
         bindViews()
         setupNavigation()
         setupActions()
@@ -268,9 +275,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentVersionName(): String {
         return try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.2"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.3"
         } catch (_: Exception) {
-            "2.2.2"
+            "2.2.3"
         }
     }
 
@@ -553,7 +560,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshCopilot() {
-        tvDiag.text = PrefsStore.formatDiag(this, RideAccessibilityService.isConnected)
+        val accessOk = isAccessibilityEnabled()
+        tvDiag.text = PrefsStore.formatDiag(this, RideAccessibilityService.isConnected, accessOk)
+        tvDiag.setTextColor(
+            Color.parseColor(
+                when {
+                    RideAccessibilityService.isConnected -> "#A3E635"
+                    accessOk -> "#FBBF24"
+                    else -> "#FCA5A5"
+                }
+            )
+        )
         containerDetected.removeAllViews()
         val history = PrefsStore.loadHistory(this)
         if (history.isEmpty()) {

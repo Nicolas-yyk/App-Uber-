@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root_main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
@@ -40,7 +41,7 @@
                 android:id="@+id/tv_header_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Gestor &amp; Copiloto · v2.2.2"
+                android:text="Gestor &amp; Copiloto · v2.2.3"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -654,10 +655,10 @@
                         <Button
                             android:id="@+id/btn_test_99"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="50dp"
                             android:layout_weight="1"
                             android:backgroundTint="#FBBF24"
-                            android:text="99 (R$ 23,40)"
+                            android:text="99\nR$ 23,40"
                             android:textAllCaps="false"
                             android:textColor="#0B0F14"
                             android:textSize="11sp"
@@ -666,11 +667,11 @@
                         <Button
                             android:id="@+id/btn_test_indrive"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="50dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
                             android:backgroundTint="#A3E635"
-                            android:text="inDrive (R$ 10)"
+                            android:text="inDrive\nR$ 10,00"
                             android:textAllCaps="false"
                             android:textColor="#0B0F14"
                             android:textSize="11sp"
@@ -679,11 +680,11 @@
                         <Button
                             android:id="@+id/btn_test_uber"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="50dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
                             android:backgroundTint="#FFFFFF"
-                            android:text="Uber (R$ 18,50)"
+                            android:text="Uber\nR$ 18,50"
                             android:textAllCaps="false"
                             android:textColor="#0B0F14"
                             android:textSize="11sp"
