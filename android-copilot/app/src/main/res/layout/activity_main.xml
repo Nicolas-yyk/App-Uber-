@@ -40,7 +40,7 @@
                 android:id="@+id/tv_header_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Gestor &amp; Copiloto · v2.2.0"
+                android:text="Gestor &amp; Copiloto · v2.2.1"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
