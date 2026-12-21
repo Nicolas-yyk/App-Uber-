@@ -20,8 +20,11 @@ data class CopilotPrefs(
     val preferredMapApp: String = "google_maps",
     val chimeEnabled: Boolean = true,
     val autoLogEnabled: Boolean = true,
+    val copilotEnabled: Boolean = true,
     val overlayX: Int = 24,
-    val overlayY: Int = 180
+    val overlayY: Int = 180,
+    val badgeX: Int = 16,
+    val badgeY: Int = 460
 )
 
 data class DetectedOfferEntry(
@@ -59,8 +62,11 @@ object PrefsStore {
             preferredMapApp = sp.getString("map_app", "google_maps") ?: "google_maps",
             chimeEnabled = sp.getBoolean("chime_enabled", true),
             autoLogEnabled = sp.getBoolean("auto_log_enabled", true),
+            copilotEnabled = sp.getBoolean("copilot_enabled", true),
             overlayX = sp.getInt("overlay_x", 24),
-            overlayY = sp.getInt("overlay_y", 180)
+            overlayY = sp.getInt("overlay_y", 180),
+            badgeX = sp.getInt("badge_x", 16),
+            badgeY = sp.getInt("badge_y", 460)
         )
     }
 
@@ -78,8 +84,24 @@ object PrefsStore {
             .putString("map_app", prefs.preferredMapApp)
             .putBoolean("chime_enabled", prefs.chimeEnabled)
             .putBoolean("auto_log_enabled", prefs.autoLogEnabled)
+            .putBoolean("copilot_enabled", prefs.copilotEnabled)
             .putInt("overlay_x", prefs.overlayX)
             .putInt("overlay_y", prefs.overlayY)
+            .putInt("badge_x", prefs.badgeX)
+            .putInt("badge_y", prefs.badgeY)
+            .apply()
+    }
+
+    fun setCopilotEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean("copilot_enabled", enabled)
+            .apply()
+    }
+
+    fun saveBadgePosition(context: Context, x: Int, y: Int) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putInt("badge_x", x)
+            .putInt("badge_y", y)
             .apply()
     }
 

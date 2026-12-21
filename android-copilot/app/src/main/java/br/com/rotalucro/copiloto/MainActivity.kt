@@ -46,6 +46,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvUpdateNotes: TextView
     private lateinit var btnUpdateNow: Button
     private var pendingUpdate: UpdateInfo? = null
+    private lateinit var cardPowerHome: View
+    private lateinit var dotPowerHome: View
+    private lateinit var tvPowerTitle: TextView
+    private lateinit var tvPowerSubtitle: TextView
+    private lateinit var btnPowerHome: Button
+    private lateinit var btnToggleCopilotTab: Button
     private lateinit var chipToday: TextView
     private lateinit var chipWeek: TextView
     private lateinit var chipMonth: TextView
@@ -96,6 +102,7 @@ class MainActivity : AppCompatActivity() {
         setupActions()
         loadPrefsIntoForm()
         switchTab(0)
+        syncStandbyBadgeService()
         checkForUpdates(manual = false)
     }
 
@@ -115,6 +122,12 @@ class MainActivity : AppCompatActivity() {
         tvUpdateTitle = findViewById(R.id.tv_update_title)
         tvUpdateNotes = findViewById(R.id.tv_update_notes)
         btnUpdateNow = findViewById(R.id.btn_update_now)
+        cardPowerHome = findViewById(R.id.card_power_home)
+        dotPowerHome = findViewById(R.id.dot_power_home)
+        tvPowerTitle = findViewById(R.id.tv_power_title)
+        tvPowerSubtitle = findViewById(R.id.tv_power_subtitle)
+        btnPowerHome = findViewById(R.id.btn_power_home)
+        btnToggleCopilotTab = findViewById(R.id.btn_toggle_copilot_tab)
         chipToday = findViewById(R.id.chip_today)
         chipWeek = findViewById(R.id.chip_week)
         chipMonth = findViewById(R.id.chip_month)
@@ -171,6 +184,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupActions() {
+        // Ligar / Desligar copiloto
+        btnPowerHome.setOnClickListener { toggleCopilot() }
+        btnToggleCopilotTab.setOnClickListener { toggleCopilot() }
+
         // Quick actions (Home)
         findViewById<Button>(R.id.btn_quick_ride).setOnClickListener { showAddRideDialog() }
         findViewById<Button>(R.id.btn_quick_expense).setOnClickListener { showAddExpenseDialog() }
@@ -251,9 +268,52 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentVersionName(): String {
         return try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.1"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.2"
         } catch (_: Exception) {
-            "2.2.1"
+            "2.2.2"
+        }
+    }
+
+    private fun toggleCopilot() {
+        val next = !PrefsStore.load(this).copilotEnabled
+        PrefsStore.setCopilotEnabled(this, next)
+        if (next) {
+            val overlayOk = Settings.canDrawOverlays(this)
+            val accessOk = isAccessibilityEnabled()
+            syncStandbyBadgeService()
+            if (!overlayOk || !accessOk) {
+                switchTab(1)
+                Toast.makeText(this, "Ative as permissões abaixo para monitorar.", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "RotaLucro LIGADO! Monitorando corridas.", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            syncStandbyBadgeService()
+            Toast.makeText(this, "RotaLucro DESLIGADO.", Toast.LENGTH_SHORT).show()
+        }
+        refreshAll()
+    }
+
+    private fun syncStandbyBadgeService() {
+        val enabled = PrefsStore.load(this).copilotEnabled
+        val overlayOk = Settings.canDrawOverlays(this)
+        try {
+            if (enabled && overlayOk) {
+                val intent = Intent(this, FloatingOverlayService::class.java).apply {
+                    action = FloatingOverlayService.ACTION_START_STANDBY
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(intent)
+                } else {
+                    startService(intent)
+                }
+            } else {
+                val stopIntent = Intent(this, FloatingOverlayService::class.java).apply {
+                    action = FloatingOverlayService.ACTION_STOP_SERVICE
+                }
+                startService(stopIntent)
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -375,8 +435,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshPermissionStatus() {
+        val enabled = PrefsStore.load(this).copilotEnabled
         val overlayOk = Settings.canDrawOverlays(this)
         val accessOk = isAccessibilityEnabled()
+        val d = resources.displayMetrics.density
 
         tvOverlayStatus.text = if (overlayOk) "Janela flutuante: ATIVADA" else "Janela flutuante: PENDENTE"
         tvOverlayStatus.setTextColor(Color.parseColor(if (overlayOk) "#10B981" else "#FBBF24"))
@@ -384,14 +446,74 @@ class MainActivity : AppCompatActivity() {
         tvAccessibilityStatus.text = if (accessOk) "Leitura automática: ATIVADA" else "Leitura automática: PENDENTE"
         tvAccessibilityStatus.setTextColor(Color.parseColor(if (accessOk) "#10B981" else "#FBBF24"))
 
-        val ready = overlayOk && accessOk && RideAccessibilityService.isConnected
+        val ready = enabled && overlayOk && accessOk && RideAccessibilityService.isConnected
+        val activeStandby = enabled && overlayOk && accessOk
+
+        // Card de confirmação visual na aba Início
+        val dotColorHex = when {
+            !enabled -> "#EF4444"
+            ready || activeStandby -> "#A3E635"
+            else -> "#FBBF24"
+        }
+        dotPowerHome.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.parseColor(dotColorHex))
+            setStroke((2f * d).toInt(), Color.parseColor(if (enabled && overlayOk && accessOk) "#33A3E635" else "#00000000"))
+        }
+
+        if (!enabled) {
+            cardPowerHome.setBackgroundResource(R.drawable.bg_card)
+            tvPowerTitle.text = "COPILOTO DESLIGADO"
+            tvPowerTitle.setTextColor(Color.parseColor("#FCA5A5"))
+            tvPowerSubtitle.text = "Pausado — não exibe ícone R nem lê corridas"
+            btnPowerHome.text = "Ligar"
+            btnPowerHome.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#A3E635"))
+            btnPowerHome.setTextColor(Color.parseColor("#0B0F14"))
+
+            btnToggleCopilotTab.text = "○ COPILOTO DESLIGADO — Toque para ligar"
+            btnToggleCopilotTab.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E293B"))
+            btnToggleCopilotTab.setTextColor(Color.parseColor("#FCA5A5"))
+        } else if (overlayOk && accessOk) {
+            cardPowerHome.setBackgroundResource(R.drawable.bg_card_emerald)
+            tvPowerTitle.text = if (ready) "COPILOTO LIGADO" else "LIGADO · AGUARDANDO"
+            tvPowerTitle.setTextColor(Color.parseColor("#A3E635"))
+            tvPowerSubtitle.text = "Ícone R ativo sobre Uber, 99 e inDrive"
+            btnPowerHome.text = "Desligar"
+            btnPowerHome.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E293B"))
+            btnPowerHome.setTextColor(Color.WHITE)
+
+            btnToggleCopilotTab.text = "● COPILOTO LIGADO — Toque para desligar"
+            btnToggleCopilotTab.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#10B981"))
+            btnToggleCopilotTab.setTextColor(Color.parseColor("#0B0F14"))
+        } else {
+            cardPowerHome.setBackgroundResource(R.drawable.bg_card)
+            tvPowerTitle.text = "LIGADO · FALTA PERMISSÃO"
+            tvPowerTitle.setTextColor(Color.parseColor("#FBBF24"))
+            tvPowerSubtitle.text = "Ative janela flutuante e acessibilidade em Copiloto"
+            btnPowerHome.text = "Desligar"
+            btnPowerHome.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E293B"))
+            btnPowerHome.setTextColor(Color.WHITE)
+
+            btnToggleCopilotTab.text = "● FALTA PERMISSÃO — Toque para pausar"
+            btnToggleCopilotTab.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FBBF24"))
+            btnToggleCopilotTab.setTextColor(Color.parseColor("#0B0F14"))
+        }
+
         tvLiveBadge.text = when {
-            ready -> "● ATIVO"
+            !enabled -> "○ DESLIGADO"
+            ready -> "● LIGADO"
             overlayOk && accessOk -> "● AGUARDANDO"
             else -> "● PENDENTE"
         }
         tvLiveBadge.setTextColor(
-            Color.parseColor(if (ready) "#A3E635" else if (overlayOk && accessOk) "#10B981" else "#FBBF24")
+            Color.parseColor(
+                when {
+                    !enabled -> "#FCA5A5"
+                    ready -> "#A3E635"
+                    overlayOk && accessOk -> "#10B981"
+                    else -> "#FBBF24"
+                }
+            )
         )
     }
 

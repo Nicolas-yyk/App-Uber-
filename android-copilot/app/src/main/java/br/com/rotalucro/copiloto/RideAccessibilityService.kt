@@ -46,10 +46,19 @@ class RideAccessibilityService : AccessibilityService() {
         }
 
         val now = System.currentTimeMillis()
+        val basePrefs = PrefsStore.load(this)
+        if (!basePrefs.copilotEnabled) {
+            clearPending()
+            if (now - lastDiagAt > 5_000L) {
+                lastDiagAt = now
+                PrefsStore.saveDiag(this, eventPkg ?: "sistema", "Copiloto DESLIGADO (toque em Ligar para retomar).")
+            }
+            return
+        }
+
         val roots = collectTargetRoots(event)
         if (roots.isEmpty()) return
 
-        val basePrefs = PrefsStore.load(this)
         val effCost = FinanceCalculator.effectiveCostPerKm(
             basePrefs,
             LocalDataStore.loadRides(this),
