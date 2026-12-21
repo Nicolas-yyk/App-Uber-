@@ -11,12 +11,41 @@ android {
         applicationId = "br.com.rotalucro.copiloto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.1.0"
+        versionCode = 8
+        versionName = "2.2.0"
+    }
+
+    val keystorePath = System.getenv("SIGNING_KEYSTORE_PATH")
+    val keystorePassword = System.getenv("SIGNING_KEYSTORE_PASSWORD")
+    val keyAliasEnv = System.getenv("SIGNING_KEY_ALIAS")
+    val keyPasswordEnv = System.getenv("SIGNING_KEY_PASSWORD")
+    val hasFixedSigning = !keystorePath.isNullOrBlank() &&
+        file(keystorePath).exists() &&
+        !keystorePassword.isNullOrBlank() &&
+        !keyAliasEnv.isNullOrBlank() &&
+        !keyPasswordEnv.isNullOrBlank()
+
+    signingConfigs {
+        if (hasFixedSigning) {
+            create("fixedUpdate") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (hasFixedSigning) {
+                signingConfig = signingConfigs.getByName("fixedUpdate")
+            }
+        }
         release {
+            if (hasFixedSigning) {
+                signingConfig = signingConfigs.getByName("fixedUpdate")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

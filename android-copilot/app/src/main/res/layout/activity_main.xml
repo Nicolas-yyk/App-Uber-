@@ -40,7 +40,7 @@
                 android:id="@+id/tv_header_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Gestor &amp; Copiloto · v2.1"
+                android:text="Gestor &amp; Copiloto · v2.2.0"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -77,6 +77,49 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
+
+                <!-- Banner automático de nova versão (visível só quando há atualização) -->
+                <LinearLayout
+                    android:id="@+id/card_update_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_card_emerald"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tv_update_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Nova versão disponível"
+                        android:textColor="@color/lime_accent"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_update_notes"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="Toque para baixar e atualizar sem perder seus dados."
+                        android:textColor="#E2E8F0"
+                        android:textSize="11sp" />
+
+                    <Button
+                        android:id="@+id/btn_update_now"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="8dp"
+                        android:backgroundTint="@color/lime_accent"
+                        android:text="Atualizar agora"
+                        android:textAllCaps="false"
+                        android:textColor="#0B0F14"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <!-- Filtro de período -->
                 <LinearLayout
@@ -992,9 +1035,21 @@
                     android:padding="16dp">
 
                     <Button
+                        android:id="@+id/btn_check_update"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:backgroundTint="@color/lime_accent"
+                        android:text="Verificar atualização do app"
+                        android:textAllCaps="false"
+                        android:textColor="#0B0F14"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
                         android:id="@+id/btn_export_csv"
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
+                        android:layout_marginTop="8dp"
                         android:backgroundTint="@color/surface_elevated"
                         android:text="Exportar relatório CSV (WhatsApp / Drive)"
                         android:textAllCaps="false"

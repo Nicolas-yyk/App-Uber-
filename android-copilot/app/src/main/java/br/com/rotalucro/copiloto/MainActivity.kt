@@ -41,6 +41,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabSettings: View
 
     // Home KPIs
+    private lateinit var cardUpdateBanner: View
+    private lateinit var tvUpdateTitle: TextView
+    private lateinit var tvUpdateNotes: TextView
+    private lateinit var btnUpdateNow: Button
+    private var pendingUpdate: UpdateInfo? = null
     private lateinit var chipToday: TextView
     private lateinit var chipWeek: TextView
     private lateinit var chipMonth: TextView
@@ -91,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         setupActions()
         loadPrefsIntoForm()
         switchTab(0)
+        checkForUpdates(manual = false)
     }
 
     override fun onResume() {
@@ -105,6 +111,10 @@ class MainActivity : AppCompatActivity() {
         tabFinance = findViewById(R.id.tab_finance)
         tabSettings = findViewById(R.id.tab_settings)
 
+        cardUpdateBanner = findViewById(R.id.card_update_banner)
+        tvUpdateTitle = findViewById(R.id.tv_update_title)
+        tvUpdateNotes = findViewById(R.id.tv_update_notes)
+        btnUpdateNow = findViewById(R.id.btn_update_now)
         chipToday = findViewById(R.id.chip_today)
         chipWeek = findViewById(R.id.chip_week)
         chipMonth = findViewById(R.id.chip_month)
@@ -224,13 +234,63 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Metas e preferências salvas!", Toast.LENGTH_SHORT).show()
             refreshHome()
         }
+        btnUpdateNow.setOnClickListener {
+            pendingUpdate?.let { openExternalUrl(it.downloadUrl) }
+        }
+        val btnCheckUpdate = findViewById<Button>(R.id.btn_check_update)
+        btnCheckUpdate.text = "Verificar atualização do app (v${currentVersionName()})"
+        btnCheckUpdate.setOnClickListener {
+            Toast.makeText(this, "Verificando nova versão...", Toast.LENGTH_SHORT).show()
+            checkForUpdates(manual = true)
+        }
         findViewById<Button>(R.id.btn_export_csv).setOnClickListener { shareCsvReport() }
         findViewById<Button>(R.id.btn_open_web).setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(WEB_DASHBOARD_URL)))
-            } catch (_: Exception) {
-                Toast.makeText(this, "Não foi possível abrir o navegador.", Toast.LENGTH_SHORT).show()
+            openExternalUrl(WEB_DASHBOARD_URL)
+        }
+    }
+
+    private fun currentVersionName(): String {
+        return try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.0"
+        } catch (_: Exception) {
+            "2.2.0"
+        }
+    }
+
+    private fun checkForUpdates(manual: Boolean) {
+        UpdateChecker.checkAsync(currentVersionName()) { info, failed ->
+            if (isFinishing || isDestroyed) return@checkAsync
+            if (info != null) {
+                pendingUpdate = info
+                tvUpdateTitle.text = "Nova versão disponível (${info.versionTag})"
+                tvUpdateNotes.text = info.releaseNotes.ifEmpty {
+                    "Toque abaixo para baixar e instalar como atualização (sem perder seus dados)."
+                }
+                cardUpdateBanner.visibility = View.VISIBLE
+                if (manual) {
+                    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("Atualização disponível: ${info.versionTag}")
+                        .setMessage(tvUpdateNotes.text)
+                        .setPositiveButton("Atualizar agora") { _, _ -> openExternalUrl(info.downloadUrl) }
+                        .setNegativeButton("Depois", null)
+                        .show()
+                }
+            } else if (manual) {
+                val msg = if (failed) {
+                    "Sem conexão para verificar agora."
+                } else {
+                    "Você já está na versão mais recente (v${currentVersionName()})."
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    private fun openExternalUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Não foi possível abrir o navegador.", Toast.LENGTH_SHORT).show()
         }
     }
 

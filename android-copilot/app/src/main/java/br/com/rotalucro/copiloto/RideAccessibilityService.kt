@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 class RideAccessibilityService : AccessibilityService() {
 
@@ -45,7 +46,7 @@ class RideAccessibilityService : AccessibilityService() {
         }
 
         val now = System.currentTimeMillis()
-        val roots = collectTargetRoots(eventPkg)
+        val roots = collectTargetRoots(event)
         if (roots.isEmpty()) return
 
         val basePrefs = PrefsStore.load(this)
@@ -58,18 +59,46 @@ class RideAccessibilityService : AccessibilityService() {
         val prefs = basePrefs.copy(costPerKm = effCost)
         var lastSampleText = ""
         var activePkg = eventPkg ?: ""
+        var lastCountsNote = ""
 
         for ((pkg, root) in roots) {
             activePkg = pkg
             val texts = mutableListOf<String>()
-            collectTexts(root, texts, 0)
-            if (texts.isEmpty()) continue
+            collectTexts(root, texts, 0, visibleOnly = true)
 
-            if (lastSampleText.isEmpty()) {
-                lastSampleText = texts.take(10).joinToString(" | ")
+            var offer = if (texts.isNotEmpty()) RideOfferParser.parse(texts, pkg, prefs) else null
+            var effectiveTexts = texts
+
+            // Pass 2 (apenas fora do inDrive): na 99/Uber contêineres customizados/animações podem
+            // reportar isVisibleToUser=false mesmo com o card de oferta visível na tela.
+            if (offer == null && pkg != INDRIVE_PKG) {
+                val visibleLower = texts.joinToString(" | ").lowercase(java.util.Locale("pt", "BR"))
+                val clearlyExpired = visibleLower.contains("a solicitação de corrida expirou") ||
+                    visibleLower.contains("a solicitacao de corrida expirou") ||
+                    visibleLower.contains("solicitação expirou") ||
+                    visibleLower.contains("solicitacao expirou")
+                if (!clearlyExpired) {
+                    val allTexts = mutableListOf<String>()
+                    collectTexts(root, allTexts, 0, visibleOnly = false)
+                    if (allTexts.isNotEmpty()) {
+                        val fallbackOffer = RideOfferParser.parse(allTexts, pkg, prefs)
+                        if (fallbackOffer != null) {
+                            offer = fallbackOffer
+                            effectiveTexts = allTexts
+                        } else if (texts.isEmpty()) {
+                            effectiveTexts = allTexts
+                        }
+                        lastCountsNote = "[v=${texts.size}/t=${allTexts.size}] "
+                    }
+                }
             }
 
-            val offer = RideOfferParser.parse(texts, pkg, prefs)
+            if (effectiveTexts.isEmpty()) continue
+
+            if (lastSampleText.isEmpty()) {
+                lastSampleText = lastCountsNote + effectiveTexts.take(12).joinToString(" | ")
+            }
+
             if (offer != null) {
                 if (offer.signature == lastSignature && (now - lastShownAt) < 12_000L) {
                     return
@@ -115,7 +144,7 @@ class RideAccessibilityService : AccessibilityService() {
                     (now - lastAutoLoggedAt) <= CANCEL_WINDOW_MS
 
                 if (hasFreshPending || hasRecentAuto) {
-                    when (RideStateDetector.detect(texts, hasFreshPending, hasRecentAuto, false)) {
+                    when (RideStateDetector.detect(effectiveTexts, hasFreshPending, hasRecentAuto, false)) {
                         TripTransition.OFFER_EXPIRED -> {
                             clearPending()
                             PrefsStore.saveDiag(this, pkg, "Oferta expirou (não registrada).")
@@ -231,36 +260,61 @@ class RideAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun collectTargetRoots(eventPkg: String?): List<Pair<String, AccessibilityNodeInfo>> {
+    private fun collectTargetRoots(event: AccessibilityEvent?): List<Pair<String, AccessibilityNodeInfo>> {
+        val eventPkg = event?.packageName?.toString()
         val result = mutableListOf<Pair<String, AccessibilityNodeInfo>>()
         val seen = HashSet<Int>()
 
-        // 1. Janela ativa principal
-        rootInActiveWindow?.let { root ->
-            val pkg = root.packageName?.toString() ?: eventPkg
-            if (pkg != null && pkg in TARGET_PACKAGES) {
-                val hash = System.identityHashCode(root)
-                if (seen.add(hash)) result.add(pkg to root)
-            }
+        fun addCandidate(pkg: String?, root: AccessibilityNodeInfo?) {
+            if (pkg == null || root == null || pkg == packageName || pkg !in TARGET_PACKAGES) return
+            val hash = System.identityHashCode(root)
+            if (seen.add(hash)) result.add(pkg to root)
         }
 
-        // 2. Todas as janelas interativas de apps (captura popups/overlays de oferta da 99/Uber/inDrive)
+        // 1. Todas as janelas interativas ordenadas da camada mais alta para a mais baixa
+        // (captura bottom sheets/overlays flutuantes da 99 ANTES da janela do mapa ao fundo)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             try {
-                windows?.forEach { win ->
-                    if (win.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
-                        return@forEach
+                val sortedWindows = windows
+                    ?.filter {
+                        it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                            it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
                     }
-                    val root = win.root ?: return@forEach
-                    val pkg = root.packageName?.toString() ?: return@forEach
-                    if (pkg in TARGET_PACKAGES) {
-                        val hash = System.identityHashCode(root)
-                        if (seen.add(hash)) result.add(pkg to root)
-                    }
+                    ?.sortedByDescending { it.layer }
+                    .orEmpty()
+                for (win in sortedWindows) {
+                    val root = try { win.root } catch (_: Exception) { null } ?: continue
+                    val pkg = root.packageName?.toString() ?: continue
+                    addCandidate(pkg, root)
                 }
             } catch (_: Exception) {
                 // Alguns aparelhos restringem windows em transições rápidas
             }
+        }
+
+        // 2. Nó de origem do evento (sobe até a raiz do popup quando rootInActiveWindow falha)
+        try {
+            var src = event?.source
+            var hops = 0
+            while (src?.parent != null && hops < 30) {
+                src = src.parent
+                hops++
+            }
+            if (src != null) {
+                val pkg = src.packageName?.toString() ?: eventPkg
+                addCandidate(pkg, src)
+            }
+        } catch (_: Exception) {
+        }
+
+        // 3. Janela ativa principal como fallback
+        try {
+            val activeRoot = rootInActiveWindow
+            if (activeRoot != null) {
+                val pkg = activeRoot.packageName?.toString() ?: eventPkg
+                addCandidate(pkg, activeRoot)
+            }
+        } catch (_: Exception) {
         }
 
         return result
@@ -270,28 +324,54 @@ class RideAccessibilityService : AccessibilityService() {
         // Sem estado persistente para liberar
     }
 
-    private fun collectTexts(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int) {
-        if (node == null || depth > 35 || out.size > 400) return
-        // Ignora nós ocultos/fora da tela (ex: cards antigos atrás do popup do inDrive)
-        if (!node.isVisibleToUser) return
-        val text = node.text?.toString()?.trim()
-        if (!text.isNullOrEmpty() && text.length <= 240) {
-            out.add(text)
-        }
-        val desc = node.contentDescription?.toString()?.trim()
-        if (!desc.isNullOrEmpty() && desc != text && desc.length <= 240) {
-            out.add(desc)
-        }
-        val count = node.childCount
-        for (i in 0 until count) {
-            val child = node.getChild(i) ?: continue
-            collectTexts(child, out, depth + 1)
+    private fun collectTexts(
+        node: AccessibilityNodeInfo?,
+        out: MutableList<String>,
+        depth: Int,
+        visibleOnly: Boolean
+    ) {
+        if (node == null || depth > MAX_DEPTH || out.size > MAX_NODES) return
+        if (visibleOnly && !node.isVisibleToUser) return
+
+        try {
+            val text = node.text?.toString()?.trim()
+            if (!text.isNullOrEmpty() && text.length <= 240) {
+                out.add(text)
+            }
+            val desc = node.contentDescription?.toString()?.trim()
+            if (!desc.isNullOrEmpty() && desc != text && desc.length <= 240) {
+                out.add(desc)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val pane = node.paneTitle?.toString()?.trim()
+                if (!pane.isNullOrEmpty() && pane != text && pane != desc && pane.length <= 120) {
+                    out.add(pane)
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val state = node.stateDescription?.toString()?.trim()
+                if (!state.isNullOrEmpty() && state != text && state != desc && state.length <= 120) {
+                    out.add(state)
+                }
+            }
+            val count = node.childCount
+            for (i in 0 until count) {
+                if (out.size > MAX_NODES) break
+                val child = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                collectTexts(child, out, depth + 1, visibleOnly)
+            }
+        } catch (_: Exception) {
+            // Nó descartado durante animação rápida da oferta
         }
     }
 
     companion object {
         @Volatile
         var isConnected: Boolean = false
+
+        private const val INDRIVE_PKG = "sinet.startup.inDriver"
+        private const val MAX_DEPTH = 60
+        private const val MAX_NODES = 1200
 
         private const val PENDING_TIMEOUT_MS = 90_000L
         private const val CANCEL_WINDOW_MS = 15 * 60_000L
@@ -303,7 +383,8 @@ class RideAccessibilityService : AccessibilityService() {
             "com.taxis99.driver",
             "com.didi.brazil.driver",
             "com.didiglobal.driver",
-            "sinet.startup.inDriver"
+            "com.didi.global.driver",
+            INDRIVE_PKG
         )
     }
 }

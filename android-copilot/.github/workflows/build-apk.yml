@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -57,7 +60,23 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Prepare Fixed Signing Keystore (optional)
+        env:
+          ROTALUCRO_KEYSTORE_BASE64: ${{ secrets.ROTALUCRO_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ROTALUCRO_KEYSTORE_BASE64" ]; then
+            echo "$ROTALUCRO_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/rotalucro-signing.jks"
+            echo "Fixed signing keystore ready (in-place updates enabled when passwords/alias secrets are set)."
+          else
+            echo "No fixed keystore secret set; using temporary debug key."
+          fi
+
       - name: Run Unit Tests & Build Debug APK
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/rotalucro-signing.jks
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.ROTALUCRO_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.ROTALUCRO_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ROTALUCRO_KEY_PASSWORD }}
         run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
@@ -66,3 +85,20 @@ jobs:
           name: RotaLucro-Copiloto-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Prepare Release APK
+        id: ver
+        run: |
+          VERSION="$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | cut -d'"' -f2)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          cp app/build/outputs/apk/debug/app-debug.apk "RotaLucro-v${VERSION}.apk"
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: RotaLucro v${{ steps.ver.outputs.version }}
+          body: "Atualização do RotaLucro v${{ steps.ver.outputs.version }}. Baixe o APK abaixo e toque em Atualizar."
+          files: RotaLucro-v${{ steps.ver.outputs.version }}.apk
+          make_latest: "true"

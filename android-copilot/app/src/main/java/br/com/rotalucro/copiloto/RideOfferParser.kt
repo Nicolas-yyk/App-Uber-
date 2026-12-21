@@ -37,9 +37,9 @@ object RideOfferParser {
     private val FARE_REGEX = Regex("""R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]{1,4}(?:[.,][0-9]{1,2})?)""")
     // Botão exato do inDrive: "Aceitar por R$ 10"
     private val INDRIVE_ACCEPT_REGEX = Regex("""aceitar\s+por\s+R\$\s*([0-9]{1,4}(?:[.,][0-9]{1,2})?)""", RegexOption.IGNORE_CASE)
-    // Ex: "3 min (427 m)", "7 min (2,2 km)", "25 min (12 km)" ou "7 min · 2,2 km"
+    // Ex: "3 min (427 m)", "7 min (2,2 km)", "10 min | (3,4 km)" ou "7 min · 2,2 km"
     private val MIN_DIST_REGEX = Regex(
-        """(\d{1,3})\s*(?:min|minutos?)\s*[\(\-·•]\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(km|m)\b""",
+        """(\d{1,3})\s*(?:min|minutos?)\s*(?:\|\s*)?[\(\-·•]\s*(?:\|\s*)?(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:\|\s*)?(km|m)\b""",
         RegexOption.IGNORE_CASE
     )
     // Ex: "1 h 05 min" ou "1h05m"
@@ -82,6 +82,7 @@ object RideOfferParser {
             tLow.contains("tarifa base") ||
             tLow.contains("dinâmica incl") ||
             tLow.contains("dinamica incl") ||
+            tLow.contains("recompensa combinada") ||
             tLow.contains("bônus incl") ||
             tLow.contains("bonus incl") ||
             tLow.contains("incl.")
@@ -101,7 +102,8 @@ object RideOfferParser {
         "com.app99.driver",
         "com.taxis99.driver",
         "com.didi.brazil.driver",
-        "com.didiglobal.driver" -> "99"
+        "com.didiglobal.driver",
+        "com.didi.global.driver" -> "99"
         "sinet.startup.inDriver" -> "inDrive"
         else -> "Uber"
     }
@@ -177,16 +179,28 @@ object RideOfferParser {
         val cleanedNodes = nodeTexts.map { normalize(it) }.filter { it.isNotEmpty() }
         if (cleanedNodes.isEmpty()) return null
 
-        // Junta nós quebrados como ["R$", "10"] ou ["R$", "8,30"]
+        // Junta nós quebrados como ["R$", "10"], ["R$", "24", ",20"], ["R$", "24", ",", "20"] ou ["R$24", ",20"]
         val mergedNodes = mutableListOf<String>()
         var idx = 0
         while (idx < cleanedNodes.size) {
             val cur = cleanedNodes[idx]
-            if (cur == "R$" && idx + 1 < cleanedNodes.size) {
-                mergedNodes.add("R$ ${cleanedNodes[idx + 1]}")
+            val next = cleanedNodes.getOrNull(idx + 1)
+            val next2 = cleanedNodes.getOrNull(idx + 2)
+            val next3 = cleanedNodes.getOrNull(idx + 3)
+            if (cur == "R$" && next != null && next.all { it.isDigit() } && next2 != null && next2.matches(Regex("""[.,]\d{1,2}"""))) {
+                mergedNodes.add("R$ $next$next2")
+                idx += 3
+            } else if (cur == "R$" && next != null && next.all { it.isDigit() } && (next2 == "," || next2 == ".") && next3 != null && next3.matches(Regex("""\d{1,2}"""))) {
+                mergedNodes.add("R$ $next$next2$next3")
+                idx += 4
+            } else if (cur.matches(Regex("""R\$\s*\d{1,4}""")) && next != null && next.matches(Regex("""[.,]\d{1,2}"""))) {
+                mergedNodes.add("$cur$next")
                 idx += 2
-            } else if (cur.endsWith("R$") && idx + 1 < cleanedNodes.size) {
-                mergedNodes.add("$cur ${cleanedNodes[idx + 1]}")
+            } else if (cur == "R$" && next != null) {
+                mergedNodes.add("R$ $next")
+                idx += 2
+            } else if (cur.endsWith("R$") && next != null) {
+                mergedNodes.add("$cur $next")
                 idx += 2
             } else {
                 mergedNodes.add(cur)
@@ -300,7 +314,7 @@ object RideOfferParser {
                     .toList()
             }
 
-            val impliedKmFromRate = if (isInDrive && shownRatePerKm != null) {
+            val impliedKmFromRate = if (shownRatePerKm != null) {
                 mainFare / shownRatePerKm
             } else {
                 null
@@ -308,11 +322,12 @@ object RideOfferParser {
 
             totalKm = when {
                 uniqueDists.size >= 2 -> uniqueDists.take(2).sum()
-                impliedKmFromRate != null && impliedKmFromRate in 0.2..300.0 -> {
+                isInDrive && impliedKmFromRate != null && impliedKmFromRate in 0.2..300.0 -> {
                     val single = uniqueDists.firstOrNull() ?: 0.0
                     maxOf(single, impliedKmFromRate)
                 }
                 uniqueDists.isNotEmpty() -> uniqueDists.first()
+                impliedKmFromRate != null && impliedKmFromRate in 0.2..300.0 -> impliedKmFromRate
                 else -> return null
             }
 

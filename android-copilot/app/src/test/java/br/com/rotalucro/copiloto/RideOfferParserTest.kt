@@ -195,4 +195,53 @@ class RideOfferParserTest {
         val res = RideStateDetector.detect(nodes, hasPendingOffer = true, hasRecentAutoLoggedRide = false, isCurrentScreenAnOffer = false)
         assertEquals(TripTransition.NONE, res)
     }
+
+    @Test
+    fun parse99ScreenshotPrioritario2420() {
+        val nodes = listOf(
+            "Não afeta a TA", "Dinheiro", "Prioritário", "R$24,20", "1,9x", "R$3,15/km",
+            "Recompensa combinada: R$3,05 na...", "R$4,32 Tarifa base dinâmica incl.",
+            "4,63 · 40 corridas", "CPF verif.",
+            "10 min (3,4 km)", "Rua Isaque Pereira da Silva, 365, Mata do Segredo",
+            "9 min (4,3 km)", "Rua Albertina Pimentel, 1310, Nova Lima"
+        )
+        val res = RideOfferParser.parse(nodes, "com.app99.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("99", res.platform)
+        assertEquals(24.20, res.fare, 0.01)
+        assertEquals(7.7, res.totalKm, 0.01)
+        assertEquals(19, res.totalMinutes)
+        assertEquals(4.63, res.passengerRating, 0.01)
+        assertEquals(3.14, res.pricePerKm, 0.02)
+    }
+
+    @Test
+    fun parse99SplitNodes() {
+        val nodes = listOf(
+            "Dinheiro", "R$", "24", ",20", "R$3,15/km",
+            "Recompensa combinada: R$3,05",
+            "4,63 · 40 corridas",
+            "10 min", "(3,4 km)",
+            "9 min", "(", "4,3 km", ")"
+        )
+        val res = RideOfferParser.parse(nodes, "com.app99.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("99", res.platform)
+        assertEquals(24.20, res.fare, 0.01)
+        assertEquals(7.7, res.totalKm, 0.01)
+        assertEquals(19, res.totalMinutes)
+        assertEquals(4.63, res.passengerRating, 0.01)
+    }
+
+    @Test
+    fun updateCheckerVersionComparison() {
+        assertEquals(true, UpdateChecker.isNewerVersion("v2.2.0", "2.1.1"))
+        assertEquals(true, UpdateChecker.isNewerVersion("2.10.0", "2.2.0"))
+        assertEquals(true, UpdateChecker.isNewerVersion("v2.2.1-beta", "2.2.0"))
+        assertEquals(false, UpdateChecker.isNewerVersion("v2.2.0", "2.2.0"))
+        assertEquals(false, UpdateChecker.isNewerVersion("v2.1.0", "2.2.0"))
+        assertEquals(false, UpdateChecker.isNewerVersion("invalid", "2.2.0"))
+    }
 }

@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Consulta opcional de nova versão do app via GitHub Releases -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <queries>
         <package android:name="com.ubercab.driver" />
@@ -14,6 +16,7 @@
         <package android:name="com.taxis99.driver" />
         <package android:name="com.didi.brazil.driver" />
         <package android:name="com.didiglobal.driver" />
+        <package android:name="com.didi.global.driver" />
         <package android:name="sinet.startup.inDriver" />
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.waze" />
