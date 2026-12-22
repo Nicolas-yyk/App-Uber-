@@ -20,6 +20,8 @@ import java.util.concurrent.Executors
 class RideAccessibilityService : AccessibilityService() {
 
     private var lastSignature: String = ""
+    private var lastOffer: EvaluatedOffer? = null
+    private var lastOfferHistoryId: String = ""
     private var lastShownAt: Long = 0L
     private var lastDiagAt: Long = 0L
 
@@ -42,6 +44,8 @@ class RideAccessibilityService : AccessibilityService() {
     private var ocrInFlight: Boolean = false
     private var ocrBackoffMs: Long = OCR_INTERVAL_MS
     private var lastOcrDiagAt: Long = 0L
+    private var ocrOverlayActive: Boolean = false
+    private var consecutiveEmptyOcrFrames: Int = 0
     private var ocrScheduled: Boolean = false
     private val ocrPollRunnable = Runnable {
         ocrScheduled = false
@@ -213,13 +217,46 @@ class RideAccessibilityService : AccessibilityService() {
     }
 
     private fun handleDetectedOffer(pkg: String, offer: EvaluatedOffer, sourceTag: String, now: Long) {
-        if (offer.signature == lastSignature && (now - lastShownAt) < 12_000L) {
+        val prev = lastOffer
+        val elapsed = now - lastShownAt
+        if (offer.signature == lastSignature && elapsed < 15_000L) {
             return
         }
 
+        // Mesma corrida (mesmo app + mesmo valor nos últimos 20s):
+        // nunca rebaixa uma leitura melhor/completa para uma leitura parcial do OCR,
+        // e quando melhorar (ex: capturou a 2ª perna), atualiza silenciosamente sem bipe nem duplicata.
+        val isSameActiveRide = prev != null && offer.isSameRideAs(prev) && elapsed < 20_000L
+        if (isSameActiveRide && prev != null) {
+            if (!offer.shouldUpgradeOver(prev)) {
+                return
+            }
+            lastOffer = offer
+            lastSignature = offer.signature
+            pendingOffer = offer
+            if (lastOfferHistoryId.isNotEmpty()) {
+                PrefsStore.replaceHistory(this, lastOfferHistoryId, offer)
+            }
+            val upgradeMsg = "OFERTA [$sourceTag]: R$ %.2f · %.1f km · %d min".format(
+                java.util.Locale.US,
+                offer.fare,
+                offer.totalKm,
+                offer.totalMinutes
+            )
+            PrefsStore.saveDiag(this, pkg, upgradeMsg)
+            PrefsStore.saveAppSample(this, pkg, upgradeMsg, sourceTag = sourceTag)
+            lastDiagAt = now
+            if (Settings.canDrawOverlays(this)) {
+                launchOverlay(pkg, offer, silentUpdate = true)
+            }
+            return
+        }
+
+        lastOffer = offer
         lastSignature = offer.signature
         lastShownAt = now
         val historyId = PrefsStore.appendHistory(this, offer)
+        lastOfferHistoryId = historyId
 
         pendingOffer = offer
         pendingHistoryId = historyId
@@ -241,7 +278,7 @@ class RideAccessibilityService : AccessibilityService() {
             return
         }
 
-        launchOverlay(pkg, offer)
+        launchOverlay(pkg, offer, silentUpdate = false)
     }
 
     private fun handleStateTransition(
@@ -464,14 +501,21 @@ class RideAccessibilityService : AccessibilityService() {
                             val recognizer = getOrCreateRecognizer()
                             recognizer.process(image)
                                 .addOnSuccessListener { visionText ->
-                                    val overlayRect = FloatingOverlayService.overlayRectOnScreen
+                                    val rawOverlayRect = FloatingOverlayService.overlayRectOnScreen
+                                    val paddedOverlayRect = rawOverlayRect?.let {
+                                        Rect(it.left - 16, it.top - 16, it.right + 16, it.bottom + 16)
+                                    }
                                     val lines = mutableListOf<String>()
                                     for (block in visionText.textBlocks) {
                                         val box = block.boundingBox
-                                        if (overlayRect != null && box != null && Rect.intersects(box, overlayRect)) {
+                                        if (paddedOverlayRect != null && box != null && Rect.intersects(box, paddedOverlayRect)) {
                                             continue
                                         }
                                         for (line in block.lines) {
+                                            val lineBox = line.boundingBox
+                                            if (paddedOverlayRect != null && lineBox != null && Rect.intersects(lineBox, paddedOverlayRect)) {
+                                                continue
+                                            }
                                             val t = line.text.trim()
                                             if (t.isNotEmpty() && !RideOfferParser.isOwnOverlayLine(t)) {
                                                 lines.add(t)
@@ -481,7 +525,9 @@ class RideAccessibilityService : AccessibilityService() {
                                     try { bmp.recycle() } catch (_: Exception) {}
                                     ocrInFlight = false
                                     ocrBackoffMs = OCR_INTERVAL_MS
-                                    onOcrTextsReady(fgPkg, lines)
+                                    if (activeOcrPkg == fgPkg && resolveActiveOcrPackage() == fgPkg) {
+                                        onOcrTextsReady(fgPkg, lines)
+                                    }
                                     scheduleNextOcr(ocrBackoffMs)
                                 }
                                 .addOnFailureListener {
@@ -544,15 +590,29 @@ class RideAccessibilityService : AccessibilityService() {
         )
         val prefs = basePrefs.copy(costPerKm = effCost)
 
-        val offer = RideOfferParser.parse(lines, pkg, prefs)
+        val offer = RideOfferParser.parse(lines, pkg, prefs, isOcr = true)
         val smart = RideOfferParser.buildSmartSample(lines, maxItems = 14)
         val smartLow = smart.lowercase(java.util.Locale("pt", "BR"))
         val interesting = smartLow.contains("r$") || smartLow.contains("rs ") || smartLow.contains("km") || smartLow.contains("min")
 
         if (offer != null) {
+            consecutiveEmptyOcrFrames = 0
+            ocrOverlayActive = true
             handleDetectedOffer(pkg, offer, sourceTag = "OCR", now = now)
             return
         }
+
+        if (ocrOverlayActive) {
+            consecutiveEmptyOcrFrames++
+            if (consecutiveEmptyOcrFrames >= 2) {
+                ocrOverlayActive = false
+                consecutiveEmptyOcrFrames = 0
+                lastOffer = null
+                lastSignature = ""
+                hideOverlay()
+            }
+        }
+
         if (interesting && smart.isNotEmpty() && (now - lastOcrDiagAt) > 2_000L) {
             lastOcrDiagAt = now
             PrefsStore.saveAppSample(this, pkg, smart, sourceTag = "OCR")
@@ -567,10 +627,21 @@ class RideAccessibilityService : AccessibilityService() {
         pendingSeenAt = 0L
     }
 
-    private fun launchOverlay(pkg: String, offer: EvaluatedOffer) {
+    private fun hideOverlay() {
+        val intent = Intent(this, FloatingOverlayService::class.java).apply {
+            action = FloatingOverlayService.ACTION_HIDE_OVERLAY
+        }
+        try {
+            startService(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun launchOverlay(pkg: String, offer: EvaluatedOffer, silentUpdate: Boolean = false) {
         val intent = Intent(this, FloatingOverlayService::class.java).apply {
             action = FloatingOverlayService.ACTION_SHOW_OFFER
             putExtra(FloatingOverlayService.EXTRA_OFFER, offer)
+            putExtra(FloatingOverlayService.EXTRA_SILENT_UPDATE, silentUpdate)
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

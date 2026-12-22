@@ -2,6 +2,9 @@ package br.com.rotalucro.copiloto
 
 import java.io.Serializable
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.round
 
 enum class RatingColor : Serializable {
     GREEN, YELLOW, RED, NEUTRAL
@@ -22,12 +25,40 @@ data class EvaluatedOffer(
     val ratingColor: RatingColor,
     val minColor: RatingColor,
     val overallRating: RatingColor,
-    val signature: String
+    val signature: String,
+    val legsDetected: Int = 1,
+    val rateVerified: Boolean = false
 ) : Serializable {
     fun compactDuration(): String {
         val h = totalMinutes / 60
         val m = totalMinutes % 60
         return String.format(Locale.US, "%dh%02dm", h, m)
+    }
+
+    fun qualityScore(): Int {
+        var score = 0
+        if (rateVerified) score += 4
+        if (legsDetected >= 2) score += 3
+        if (passengerRating > 0.0) score += 2
+        val speedKmh = (totalKm / totalMinutes.coerceAtLeast(1)) * 60.0
+        if (speedKmh in 6.0..95.0) score += 1
+        return score
+    }
+
+    fun isSameRideAs(other: EvaluatedOffer): Boolean {
+        return platform == other.platform && abs(fare - other.fare) < 0.01
+    }
+
+    fun shouldUpgradeOver(previous: EvaluatedOffer): Boolean {
+        if (signature == previous.signature) return false
+        if (!isSameRideAs(previous)) return true
+        val newScore = qualityScore()
+        val oldScore = previous.qualityScore()
+        if (newScore != oldScore) return newScore > oldScore
+        if (legsDetected != previous.legsDetected) return legsDetected > previous.legsDetected
+        val newSpeed = (totalKm / totalMinutes.coerceAtLeast(1)) * 60.0
+        val realistic = newSpeed in 6.0..95.0
+        return realistic && totalKm >= previous.totalKm + 0.05 && totalMinutes >= previous.totalMinutes
     }
 }
 
@@ -37,9 +68,9 @@ object RideOfferParser {
     private val FARE_REGEX = Regex("""R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]{1,4}(?:[.,][0-9]{1,2})?)""")
     // Botão exato do inDrive: "Aceitar por R$ 10"
     private val INDRIVE_ACCEPT_REGEX = Regex("""aceitar\s+por\s+R\$\s*([0-9]{1,4}(?:[.,][0-9]{1,2})?)""", RegexOption.IGNORE_CASE)
-    // Ex: "3 min (427 m)", "7 min (2,2 km)", "10 min | (3,4 km)" ou "7 min · 2,2 km"
+    // Ex: "3 min (427 m)", "7 min (2,2 km)", "10 min | (3,4 km)", "14 min • 6.0 km", "5 min . 1.2 km", "5 min 1.2 km"
     private val MIN_DIST_REGEX = Regex(
-        """(\d{1,3})\s*(?:min|minutos?)\s*(?:\|\s*)?[\(\-·•▪‣\*]\s*(?:\|\s*)?(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:\|\s*)?(km|m)\b""",
+        """(\d{1,3})\s*(?:m[il1]n(?:u[tl]os?|utos?|s)?)\s*(?:(?:\|\s*)?[\(\-–—·•●▪‣\*.,°+]\s*(?:\|\s*)?|\s+)(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:\|\s*)?(km|m)\b""",
         RegexOption.IGNORE_CASE
     )
     // Ex: "1 h 05 min" ou "1h05m"
@@ -48,7 +79,7 @@ object RideOfferParser {
     // Metros entre parênteses, com ~, ou soltos em pin do mapa ("~940 m", "574 m", "(427 m)", "574 metros")
     private val METERS_ANY_REGEX = Regex("""(?<![a-zA-Z0-9])~?\s*(\d{2,4})\s*(?:m|metros?)(?![a-zA-Z])""", RegexOption.IGNORE_CASE)
     private val METERS_STRICT_REGEX = Regex("""\(\s*(\d{2,4})\s*m\s*\)|(\d{2,4})\s*metros?\b""", RegexOption.IGNORE_CASE)
-    private val MIN_ONLY_REGEX = Regex("""(\d{1,3})\s*(?:min|minutos?)\b""", RegexOption.IGNORE_CASE)
+    private val MIN_ONLY_REGEX = Regex("""(\d{1,3})\s*(?:m[il1]n(?:u[tl]os?|utos?|s)?)\b""", RegexOption.IGNORE_CASE)
     // Faixas de mapa de calor na Uber ("1-4 min", "1-2 min", "1-3 min") — não são tempo de viagem
     private val HEATMAP_RANGE_REGEX = Regex("""\b\d{1,2}\s*[-–]\s*\d{1,2}\s*min(?:utos?)?\b""", RegexOption.IGNORE_CASE)
     private val RATE_PER_UNIT_REGEX = Regex("""R\$\s*([0-9]{1,4}(?:[.,][0-9]{1,2})?)\s*(?:/\s*|por\s+)(km|h|hora|min)\b""", RegexOption.IGNORE_CASE)
@@ -84,6 +115,14 @@ object RideOfferParser {
         return OCR_KM_SPACE_REGEX.replace(fixedFare) { m ->
             "${m.groupValues[1]}${m.groupValues[2]}${m.groupValues[3]} km"
         }
+    }
+
+    private fun repairDroppedDecimalKm(distKm: Double, minutes: Int): Double {
+        if (distKm < 10.0 || distKm != floor(distKm) || minutes !in 1..45) return distKm
+        val speedKmh = (distKm / minutes) * 60.0
+        val fixedKm = distKm / 10.0
+        val fixedSpeed = (fixedKm / minutes) * 60.0
+        return if (speedKmh > 130.0 && fixedSpeed in 6.0..110.0) fixedKm else distKm
     }
 
     fun isOwnOverlayLine(text: String): Boolean {
@@ -134,6 +173,9 @@ object RideOfferParser {
             tLow.contains("bonus incl") ||
             tLow.contains("incl.") ||
             tLow.contains("off de desconto") ||
+            tLow.contains("a mais por") ||
+            tLow.contains("missão") ||
+            tLow.contains("missao") ||
             MISSION_LINE_REGEX.containsMatchIn(text)
     }
 
@@ -155,7 +197,7 @@ object RideOfferParser {
     private fun deduplicateDistances(values: List<Double>): List<Double> {
         val unique = mutableListOf<Double>()
         for (v in values) {
-            if (unique.none { kotlin.math.abs(it - v) <= 0.03 }) {
+            if (unique.none { abs(it - v) <= 0.03 }) {
                 unique.add(v)
             }
         }
@@ -186,7 +228,9 @@ object RideOfferParser {
         totalKm: Double,
         totalMinutes: Int,
         passengerRating: Double,
-        prefs: CopilotPrefs
+        prefs: CopilotPrefs,
+        legsDetected: Int = 1,
+        rateVerified: Boolean = false
     ): EvaluatedOffer {
         val safeKm = totalKm.coerceAtLeast(0.1)
         val safeMin = totalMinutes.coerceAtLeast(1)
@@ -242,11 +286,18 @@ object RideOfferParser {
             ratingColor = ratingColor,
             minColor = minColor,
             overallRating = overall,
-            signature = sig
+            signature = sig,
+            legsDetected = legsDetected,
+            rateVerified = rateVerified
         )
     }
 
-    fun parse(nodeTexts: List<String>, packageName: String, prefs: CopilotPrefs): EvaluatedOffer? {
+    fun parse(
+        nodeTexts: List<String>,
+        packageName: String,
+        prefs: CopilotPrefs,
+        isOcr: Boolean = false
+    ): EvaluatedOffer? {
         if (nodeTexts.isEmpty()) return null
         val cleanedNodes = nodeTexts
             .map { normalize(it) }
@@ -306,6 +357,7 @@ object RideOfferParser {
         val hasOfferHint = lowerNoHeatmap.contains("r$") && (
             lowerNoHeatmap.contains("km") ||
                 lowerNoHeatmap.contains("min") ||
+                MIN_ONLY_REGEX.containsMatchIn(lowerNoHeatmap) ||
                 METERS_ANY_REGEX.containsMatchIn(lowerNoHeatmap)
             )
         if (!hasOfferHint) return null
@@ -330,18 +382,34 @@ object RideOfferParser {
             }
         } else {
             val fares = mutableListOf<Double>()
-            for (text in mergedNodes) {
+            for (i in mergedNodes.indices) {
+                val text = mergedNodes[i]
+                // Ignora linha de valor isolada imediatamente após "Missão" ou antes de "a mais por / viagens"
+                val prevLow = mergedNodes.getOrNull(i - 1)?.lowercase(PT_BR) ?: ""
+                val nextLow = mergedNodes.getOrNull(i + 1)?.lowercase(PT_BR) ?: ""
+                val adjacentMission = (prevLow == "missão" || prevLow == "missao") ||
+                    nextLow.startsWith("a mais por") ||
+                    nextLow.startsWith("adicionais ao concluir")
+                if (adjacentMission && extractFaresFromNode(text).size == 1 && !text.contains("km", ignoreCase = true)) {
+                    continue
+                }
                 fares.addAll(extractFaresFromNode(text))
             }
             fares.maxOrNull() ?: return null
         }
 
-        // Captura eventual taxa exibida pelo próprio app ("R$ 6,7/km") para fallback exato no inDrive
+        // Captura eventual taxa exibida pelo próprio app ("Est. de R$1,19/km", "R$1,84/km", "R$ 6,7/km")
         val shownRatePerKm = RATE_PER_UNIT_REGEX.findAll(joined)
             .firstOrNull { it.groupValues[2].lowercase(PT_BR) == "km" }
             ?.groupValues?.get(1)
             ?.let { toDoubleBR(it) }
             ?.takeIf { it in 0.3..40.0 }
+
+        val impliedKmFromRate = if (shownRatePerKm != null) {
+            (mainFare / shownRatePerKm).takeIf { it in 0.2..300.0 }
+        } else {
+            null
+        }
 
         // Remove valores R$/km e faixas de mapa de calor antes de procurar distâncias/tempos
         val sanitizedForDist = HEATMAP_RANGE_REGEX.replace(RATE_PER_UNIT_REGEX.replace(joined, " "), " ")
@@ -350,14 +418,42 @@ object RideOfferParser {
         val combinedMatches = MIN_DIST_REGEX.findAll(sanitizedForDist).toList()
         var totalMinutes = 0
         var totalKm = 0.0
+        var legsDetected = 0
+        val segKms = mutableListOf<Double>()
 
         if (combinedMatches.isNotEmpty()) {
             for (m in combinedMatches.take(2)) {
-                totalMinutes += m.groupValues[1].toIntOrNull() ?: 0
+                val segMin = m.groupValues[1].toIntOrNull() ?: 0
                 val rawDist = toDoubleBR(m.groupValues[2])
                 val unit = m.groupValues[3].lowercase(PT_BR)
-                totalKm += if (unit == "m") rawDist / 1000.0 else rawDist
+                val segKmRaw = if (unit == "m") {
+                    if (rawDist < 50.0) continue
+                    rawDist / 1000.0
+                } else {
+                    repairDroppedDecimalKm(rawDist, segMin)
+                }
+                totalMinutes += segMin
+                segKms.add(segKmRaw)
+                legsDetected++
             }
+            // Se só 1 trecho casou em MIN_DIST_REGEX, procura um segundo trecho solto fora do trecho já casado
+            if (legsDetected == 1 && combinedMatches.size == 1) {
+                val remainder = sanitizedForDist.removeRange(combinedMatches[0].range)
+                val extraKm = KM_ONLY_REGEX.find(remainder)
+                    ?.groupValues?.get(1)?.let { toDoubleBR(it) }
+                    ?.takeIf { it in 0.2..300.0 }
+                val extraMin = MIN_ONLY_REGEX.find(remainder)
+                    ?.groupValues?.get(1)?.toIntOrNull()
+                    ?.takeIf { it in 1..240 }
+                if (extraKm != null && extraMin != null) {
+                    val fixedExtraKm = repairDroppedDecimalKm(extraKm, extraMin)
+                    segKms.add(fixedExtraKm)
+                    totalMinutes += extraMin
+                    legsDetected = 2
+                }
+            }
+            totalKm = segKms.sum()
+
             val extraHours = HOUR_MIN_REGEX.findAll(sanitizedForDist)
                 .sumOf { it.groupValues[1].toIntOrNull() ?: 0 }
             if (extraHours > 0) {
@@ -399,20 +495,21 @@ object RideOfferParser {
                     .toList()
             }
 
-            val impliedKmFromRate = if (shownRatePerKm != null) {
-                mainFare / shownRatePerKm
-            } else {
-                null
+            // Corrige ponto decimal perdido no OCR quando há distâncias + tempos correspondentes
+            val repairedDists = uniqueDists.take(2).mapIndexed { i, d ->
+                val pairedMin = mins.getOrNull(i) ?: mins.firstOrNull() ?: 0
+                if (pairedMin > 0) repairDroppedDecimalKm(d, pairedMin) else d
             }
+            segKms.addAll(repairedDists)
 
             totalKm = when {
-                uniqueDists.size >= 2 -> uniqueDists.take(2).sum()
-                isInDrive && impliedKmFromRate != null && impliedKmFromRate in 0.2..300.0 -> {
-                    val single = uniqueDists.firstOrNull() ?: 0.0
+                repairedDists.size >= 2 -> repairedDists.sum()
+                isInDrive && impliedKmFromRate != null -> {
+                    val single = repairedDists.firstOrNull() ?: 0.0
                     maxOf(single, impliedKmFromRate)
                 }
-                uniqueDists.isNotEmpty() -> uniqueDists.first()
-                impliedKmFromRate != null && impliedKmFromRate in 0.2..300.0 -> impliedKmFromRate
+                repairedDists.isNotEmpty() -> repairedDists.first()
+                impliedKmFromRate != null -> impliedKmFromRate
                 else -> return null
             }
 
@@ -428,8 +525,8 @@ object RideOfferParser {
                 } else {
                     val singleMin = mins.first()
                     // No inDrive às vezes só aparece o tempo da viagem (ex: 2 min) e a busca está em ~940 m
-                    if (isInDrive && uniqueDists.size >= 2) {
-                        val pickupKm = uniqueDists.first()
+                    if (isInDrive && repairedDists.size >= 2) {
+                        val pickupKm = repairedDists.first()
                         val estPickupMin = kotlin.math.ceil(pickupKm * 2.2).toInt().coerceIn(1, 20)
                         singleMin + estPickupMin
                     } else {
@@ -437,9 +534,54 @@ object RideOfferParser {
                     }
                 }
             }
+            legsDetected = minOf(repairedDists.size, maxOf(mins.size, if (isInDrive) repairedDists.size else 0))
+                .coerceAtLeast(1)
+        }
+
+        // 2b. Validação cruzada com a taxa "Est. de R$ X,XX/km" exibida pela própria Uber/99
+        if (impliedKmFromRate != null && !isInDrive) {
+            val relDiff = abs(totalKm - impliedKmFromRate) / impliedKmFromRate
+            if (relDiff > 0.12 && segKms.isNotEmpty()) {
+                // Tenta reparar algum segmento inteiro que perdeu o ponto decimal no OCR (ex: "7.0" -> "70")
+                for (i in segKms.indices) {
+                    val d = segKms[i]
+                    if (d >= 10.0 && d == floor(d)) {
+                        val candidateSum = totalKm - d + (d / 10.0)
+                        if (abs(candidateSum - impliedKmFromRate) / impliedKmFromRate <= 0.10) {
+                            totalKm = candidateSum
+                            break
+                        }
+                    }
+                }
+            }
+            val postDiff = abs(totalKm - impliedKmFromRate) / impliedKmFromRate
+            if (legsDetected == 1 && totalKm < impliedKmFromRate * 0.90 && postDiff <= 0.45) {
+                // OCR perdeu a distância da 1ª perna (ex: leu só 7.2 km em vez de 8.4 km), usa a distância real implicada
+                totalKm = round(impliedKmFromRate * 10.0) / 10.0
+            }
         }
 
         if (totalKm < 0.2 || totalMinutes < 1) return null
+
+        // 2c. Filtros anti-frame corrompido do OCR (animação de fechamento/fade-out na Uber/99)
+        if (isOcr && !isInDrive) {
+            val avgSpeedKmh = (totalKm / totalMinutes) * 60.0
+            // Ex: 8.4 km em 5 min = 100.8 km/h (OCR leu 2 distâncias mas perdeu o tempo de viagem de 16 min)
+            if (totalKm >= 3.0 && avgSpeedKmh > 95.0) {
+                return null
+            }
+            // Ex: fade-out leu "R$ 19,00" com "Est. de R$1,68/km" e 8.4 km (divergência de 35% -> tarifa borrada)
+            if (shownRatePerKm != null && legsDetected >= 2) {
+                val actualRate = mainFare / totalKm
+                val rateError = abs(actualRate - shownRatePerKm) / shownRatePerKm
+                if (rateError > 0.30) {
+                    return null
+                }
+            }
+        }
+
+        val rateVerified = shownRatePerKm != null &&
+            abs((mainFare / totalKm) - shownRatePerKm) / shownRatePerKm <= 0.10
 
         // 3. Extrai nota do passageiro sem confundir com R$/km ou tarifa
         val hintedRating = RATING_WITH_HINT_REGEX.find(joined)?.groupValues?.get(1)?.let { toDoubleBR(it) }
@@ -460,7 +602,9 @@ object RideOfferParser {
             totalKm = totalKm,
             totalMinutes = totalMinutes,
             passengerRating = passengerRating,
-            prefs = prefs
+            prefs = prefs,
+            legsDetected = legsDetected.coerceAtLeast(1),
+            rateVerified = rateVerified
         )
     }
 }

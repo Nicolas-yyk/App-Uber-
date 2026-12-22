@@ -365,6 +365,127 @@ class RideOfferParserTest {
     }
 
     @Test
+    fun parse99VideoFrame1170() {
+        val nodes = listOf(
+            "Dinheiro", "Prioritário", "R$11,70", "R$1,84/km",
+            "R$5,28 por embarque distante incl.",
+            "4,91 · +999 corridas", "Perfil Essencial",
+            "6 min (1,6 km)", "Rua Patativa, 82, Monte Castelo",
+            "10 min (4,8 km)", "Rua Cesário Alvin, 282, Vila Nasser"
+        )
+        val res = RideOfferParser.parse(nodes, "com.app99.driver", defaultPrefs, isOcr = true)
+        assertNotNull(res)
+        res!!
+        assertEquals("99", res.platform)
+        assertEquals(11.70, res.fare, 0.01)
+        assertEquals(6.4, res.totalKm, 0.01)
+        assertEquals(16, res.totalMinutes)
+        assertEquals(4.91, res.passengerRating, 0.01)
+        assertEquals(2, res.legsDetected)
+        assertEquals(true, res.rateVerified)
+    }
+
+    @Test
+    fun parseUberComfortDroppedDecimal70Km() {
+        // Reproduz o vídeo real onde ML Kit leu "7.0 km" como "70 km" (antes dava 76,0 km!)
+        val nodes = listOf(
+            "Comfort", "Exclusivo", "R$ 15,45", "Est. de R$1,19/km",
+            "14 min • 6.0 km", "Av. Gualter Barbosa, Jardim Campo Belo, Campo Grande",
+            "4,94 (179)", "Verificado",
+            "12 minutos • 70 km", "Tv. Júlio Dornelles, 9, Jardim Veraneio, Campo Grande",
+            "Aceitar"
+        )
+        val res = RideOfferParser.parse(nodes, "com.ubercab.driver", defaultPrefs, isOcr = true)
+        assertNotNull(res)
+        res!!
+        assertEquals("Uber", res.platform)
+        assertEquals(15.45, res.fare, 0.01)
+        assertEquals(13.0, res.totalKm, 0.01)
+        assertEquals(26, res.totalMinutes)
+        assertEquals(4.94, res.passengerRating, 0.01)
+        assertEquals(1.19, res.pricePerKm, 0.02)
+        assertEquals(true, res.rateVerified)
+    }
+
+    @Test
+    fun parseUberXDroppedBulletAndOcrTypos() {
+        // Reproduz o vídeo real onde ML Kit omitiu ou trocou o ponto '•' em "5 min • 1.2 km" e "16 minutos • 7.2 km"
+        val nodes = listOf(
+            "UberX", "Exclusivo", "R$ 14,07", "Est. de R$1,68/km",
+            "5 min 1.2 km", "Rua São José, Monte Castelo, Campo Grande",
+            "4,97 (178)", "Verificado",
+            "16 mlnutos . 7.2 km", "Shopping Norte Sul Plaza, Saída C",
+            "Aceitar"
+        )
+        val res = RideOfferParser.parse(nodes, "com.ubercab.driver", defaultPrefs, isOcr = true)
+        assertNotNull(res)
+        res!!
+        assertEquals(14.07, res.fare, 0.01)
+        assertEquals(8.4, res.totalKm, 0.01)
+        assertEquals(21, res.totalMinutes)
+        assertEquals(4.97, res.passengerRating, 0.01)
+        assertEquals(2, res.legsDetected)
+        assertEquals(true, res.rateVerified)
+    }
+
+    @Test
+    fun rejectsGarbledFadeOutOcrFrames() {
+        // Frame borrado com 2 distâncias (8.4 km) mas apenas 5 min (100.8 km/h -> impossível)
+        val missingTripMin = listOf(
+            "UberX", "R$ 14,07", "Est. de R$1,68/km",
+            "5 min", "1.2 km", "4,97 (178)", "7.2 km"
+        )
+        assertNull(RideOfferParser.parse(missingTripMin, "com.ubercab.driver", defaultPrefs, isOcr = true))
+
+        // Frame de fade-out que leu R$ 19,00 em vez de R$ 14,07 mas manteve Est. de R$1,68/km e 8.4 km
+        val garbledFare = listOf(
+            "UberX", "R$ 19,00", "Est. de R$1,68/km",
+            "5 min • 1.2 km", "4,97 (178)", "16 minutos • 7.2 km"
+        )
+        assertNull(RideOfferParser.parse(garbledFare, "com.ubercab.driver", defaultPrefs, isOcr = true))
+    }
+
+    @Test
+    fun sameRideLockInAllowsUpgradeAndBlocksDowngrade() {
+        val partial = RideOfferParser.evaluate(
+            platform = "Uber",
+            fare = 14.07,
+            totalKm = 7.2,
+            totalMinutes = 16,
+            passengerRating = 4.97,
+            prefs = defaultPrefs,
+            legsDetected = 1,
+            rateVerified = false
+        )
+        val full = RideOfferParser.evaluate(
+            platform = "Uber",
+            fare = 14.07,
+            totalKm = 8.4,
+            totalMinutes = 21,
+            passengerRating = 4.97,
+            prefs = defaultPrefs,
+            legsDetected = 2,
+            rateVerified = true
+        )
+        val noisy = RideOfferParser.evaluate(
+            platform = "Uber",
+            fare = 14.07,
+            totalKm = 8.4,
+            totalMinutes = 5,
+            passengerRating = 4.97,
+            prefs = defaultPrefs,
+            legsDetected = 1,
+            rateVerified = true
+        )
+
+        assertEquals(true, full.isSameRideAs(partial))
+        assertEquals(true, full.shouldUpgradeOver(partial))
+        assertEquals(false, partial.shouldUpgradeOver(full))
+        assertEquals(false, noisy.shouldUpgradeOver(full))
+        assertEquals(false, full.shouldUpgradeOver(full))
+    }
+
+    @Test
     fun updateCheckerVersionComparison() {
         assertEquals(true, UpdateChecker.isNewerVersion("v2.2.0", "2.1.1"))
         assertEquals(true, UpdateChecker.isNewerVersion("2.10.0", "2.2.0"))

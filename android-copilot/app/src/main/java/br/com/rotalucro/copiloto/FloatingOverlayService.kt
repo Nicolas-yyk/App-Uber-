@@ -89,9 +89,10 @@ class FloatingOverlayService : Service() {
                     @Suppress("DEPRECATION")
                     intent.getSerializableExtra(EXTRA_OFFER) as? EvaluatedOffer
                 }
+                val silentUpdate = intent.getBooleanExtra(EXTRA_SILENT_UPDATE, false)
                 if (offer != null && Settings.canDrawOverlays(this)) {
                     ensureBadge(prefs)
-                    showOrUpdateOffer(offer, prefs)
+                    showOrUpdateOffer(offer, prefs, silentUpdate = silentUpdate)
                 }
             }
         }
@@ -200,14 +201,14 @@ class FloatingOverlayService : Service() {
         badgeParams = null
     }
 
-    private fun showOrUpdateOffer(offer: EvaluatedOffer, prefs: CopilotPrefs) {
+    private fun showOrUpdateOffer(offer: EvaluatedOffer, prefs: CopilotPrefs, silentUpdate: Boolean = false) {
         val view = overlayView ?: inflateOverlay(prefs)
         bindOffer(view, offer)
 
         mainHandler.removeCallbacks(autoHideRunnable)
         mainHandler.postDelayed(autoHideRunnable, 18_000L)
 
-        if (prefs.chimeEnabled) {
+        if (prefs.chimeEnabled && !silentUpdate) {
             playChime(offer.overallRating)
         }
     }
@@ -409,6 +410,7 @@ class FloatingOverlayService : Service() {
         const val ACTION_HIDE_OVERLAY = "br.com.rotalucro.copiloto.HIDE_OVERLAY"
         const val ACTION_STOP_SERVICE = "br.com.rotalucro.copiloto.STOP_SERVICE"
         const val EXTRA_OFFER = "extra_offer"
+        const val EXTRA_SILENT_UPDATE = "extra_silent_update"
         private const val CHANNEL_ID = "rotalucro_overlay_channel"
         private const val NOTIFICATION_ID = 4201
 

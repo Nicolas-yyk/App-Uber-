@@ -286,9 +286,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentVersionName(): String {
         return try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.3.0"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.3.1"
         } catch (_: Exception) {
-            "2.3.0"
+            "2.3.1"
         }
     }
 

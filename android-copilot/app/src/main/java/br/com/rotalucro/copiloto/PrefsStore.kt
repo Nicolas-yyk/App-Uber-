@@ -150,6 +150,35 @@ object PrefsStore {
         return entryId
     }
 
+    fun replaceHistory(context: Context, id: String, offer: EvaluatedOffer) {
+        if (id.isEmpty()) return
+        val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val arr = try {
+            JSONArray(sp.getString(HISTORY_KEY, "[]"))
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        var changed = false
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") == id) {
+                o.put("fare", offer.fare)
+                o.put("km", offer.totalKm)
+                o.put("min", offer.totalMinutes)
+                o.put("rating", offer.passengerRating)
+                o.put("perKm", offer.pricePerKm)
+                o.put("perHour", offer.pricePerHour)
+                o.put("net", offer.netProfit)
+                o.put("verdict", offer.overallRating.name)
+                changed = true
+                break
+            }
+        }
+        if (changed) {
+            sp.edit().putString(HISTORY_KEY, arr.toString()).apply()
+        }
+    }
+
     fun loadHistory(context: Context): List<DetectedOfferEntry> {
         val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val arr = try {
