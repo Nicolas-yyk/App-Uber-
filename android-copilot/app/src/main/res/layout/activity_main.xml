@@ -41,7 +41,7 @@
                 android:id="@+id/tv_header_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Gestor &amp; Copiloto · v2.2.3"
+                android:text="Gestor &amp; Copiloto · v2.2.4"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -715,6 +715,17 @@
                     android:text="Status: aguardando..."
                     android:textColor="@color/yellow_semaphore"
                     android:textSize="11sp" />
+
+                <Button
+                    android:id="@+id/btn_copy_diag"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="6dp"
+                    android:backgroundTint="#1E293B"
+                    android:text="Copiar diagnóstico"
+                    android:textAllCaps="false"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp" />
 
                 <!-- Histórico de ofertas detectadas com 1 toque para salvar -->
                 <TextView

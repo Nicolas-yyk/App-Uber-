@@ -236,6 +236,59 @@ class RideOfferParserTest {
     }
 
     @Test
+    fun parseCombinedSingleNodeUberDescription() {
+        val nodes = listOf(
+            "UberX, R$ 18,50, R$1,36/km aprox., 4,95 (161), 5 min (2,1 km), 30 minutos (11,5 km)"
+        )
+        val res = RideOfferParser.parse(nodes, "com.ubercab.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("Uber", res.platform)
+        assertEquals(18.50, res.fare, 0.01)
+        assertEquals(13.6, res.totalKm, 0.01)
+        assertEquals(35, res.totalMinutes)
+        assertEquals(4.95, res.passengerRating, 0.01)
+    }
+
+    @Test
+    fun parseCombinedSingleNode99DescriptionWithBonusAndRate() {
+        val nodes = listOf(
+            "Dinheiro, R$24,20, 1,9x, R$3,15/km, R$4,32 Tarifa base dinâmica incl., 4,63 · 40 corridas, 10 min (3,4 km), 9 min (4,3 km)"
+        )
+        val res = RideOfferParser.parse(nodes, "com.app99.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("99", res.platform)
+        assertEquals(24.20, res.fare, 0.01)
+        assertEquals(7.7, res.totalKm, 0.01)
+        assertEquals(19, res.totalMinutes)
+        assertEquals(4.63, res.passengerRating, 0.01)
+    }
+
+    @Test
+    fun parseCombinedNodeWithPorKmAndBonusSmallValue() {
+        val nodes = listOf("R$ 15,00 · R$ 2,50 por km · R$ 3,05 por espera longa incl. · 5 min (2 km)")
+        val res = RideOfferParser.parse(nodes, "com.ubercab.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("Uber", res.platform)
+        assertEquals(15.00, res.fare, 0.01)
+        assertEquals(2.0, res.totalKm, 0.01)
+        assertEquals(5, res.totalMinutes)
+    }
+
+    @Test
+    fun parseUberLongTripPreservesHours() {
+        val nodes = listOf("UberX", "R$ 95,00", "5 min (2,0 km)", "1 h 05 min (38,0 km)", "4,90 (80)")
+        val res = RideOfferParser.parse(nodes, "com.ubercab.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals(95.00, res.fare, 0.01)
+        assertEquals(40.0, res.totalKm, 0.01)
+        assertEquals(70, res.totalMinutes)
+    }
+
+    @Test
     fun updateCheckerVersionComparison() {
         assertEquals(true, UpdateChecker.isNewerVersion("v2.2.0", "2.1.1"))
         assertEquals(true, UpdateChecker.isNewerVersion("2.10.0", "2.2.0"))

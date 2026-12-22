@@ -1,6 +1,9 @@
 package br.com.rotalucro.copiloto
 
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -251,6 +254,12 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+        findViewById<Button>(R.id.btn_copy_diag).setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("RotaLucro Diagnóstico", tvDiag.text.toString())
+            clipboard.setPrimaryClip(clip)
+            Toast.makeText(this, "Diagnóstico copiado!", Toast.LENGTH_SHORT).show()
+        }
 
         // Settings save / export / web
         findViewById<Button>(R.id.btn_save_prefs).setOnClickListener {
@@ -275,9 +284,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentVersionName(): String {
         return try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.3"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.4"
         } catch (_: Exception) {
-            "2.2.3"
+            "2.2.4"
         }
     }
 

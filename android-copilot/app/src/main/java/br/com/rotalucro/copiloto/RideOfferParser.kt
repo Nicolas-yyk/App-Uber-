@@ -49,7 +49,7 @@ object RideOfferParser {
     private val METERS_ANY_REGEX = Regex("""(?<![a-zA-Z0-9])~?\s*(\d{2,4})\s*(?:m|metros?)(?![a-zA-Z])""", RegexOption.IGNORE_CASE)
     private val METERS_STRICT_REGEX = Regex("""\(\s*(\d{2,4})\s*m\s*\)|(\d{2,4})\s*metros?\b""", RegexOption.IGNORE_CASE)
     private val MIN_ONLY_REGEX = Regex("""(\d{1,3})\s*(?:min|minutos?)\b""", RegexOption.IGNORE_CASE)
-    private val RATE_PER_UNIT_REGEX = Regex("""R\$\s*([0-9]{1,4}(?:[.,][0-9]{1,2})?)\s*/\s*(km|h|hora|min)""", RegexOption.IGNORE_CASE)
+    private val RATE_PER_UNIT_REGEX = Regex("""R\$\s*([0-9]{1,4}(?:[.,][0-9]{1,2})?)\s*(?:/\s*|por\s+)(km|h|hora|min)\b""", RegexOption.IGNORE_CASE)
     private val RATING_WITH_HINT_REGEX = Regex(
         """(?:★|⭐|nota)?\s*([345][.,]\d{2})\s*(?:[·•\-]\s*\+?\d+\s*(?:corrida|viagem)|\(\s*\d+\s*\))""",
         RegexOption.IGNORE_CASE
@@ -71,14 +71,9 @@ object RideOfferParser {
     private fun normalize(text: String): String =
         NON_BREAKING_SPACE.replace(text, " ").trim()
 
-    private fun isExcludedMonetaryLine(text: String): Boolean {
+    private fun isBonusOnlyMonetaryLine(text: String): Boolean {
         val tLow = text.lowercase(PT_BR)
-        return tLow.contains("/km") ||
-            tLow.contains("/h") ||
-            tLow.contains("/min") ||
-            tLow.contains("por km") ||
-            tLow.contains("por hora") ||
-            tLow.contains("espera") ||
+        return tLow.contains("espera") ||
             tLow.contains("tarifa base") ||
             tLow.contains("dinâmica incl") ||
             tLow.contains("dinamica incl") ||
@@ -86,6 +81,21 @@ object RideOfferParser {
             tLow.contains("bônus incl") ||
             tLow.contains("bonus incl") ||
             tLow.contains("incl.")
+    }
+
+    private fun extractFaresFromNode(text: String): List<Double> {
+        val sanitizedText = RATE_PER_UNIT_REGEX.replace(text, " ")
+        val rawMatches = FARE_REGEX.findAll(sanitizedText)
+            .map { toDoubleBR(it.groupValues[1]) }
+            .toList()
+        if (rawMatches.isEmpty()) return emptyList()
+        // Só ignora linha de bônus/tarifa base/espera quando ela contém apenas 1 valor monetário;
+        // se Uber/99 agruparem o card inteiro em um único nó (ex: contentDescription), mantém todos
+        // os valores para que maxOrNull() selecione a tarifa principal.
+        if (rawMatches.size == 1 && isBonusOnlyMonetaryLine(text)) {
+            return emptyList()
+        }
+        return rawMatches.filter { it in 4.0..2000.0 }
     }
 
     private fun deduplicateDistances(values: List<Double>): List<Double> {
@@ -98,14 +108,22 @@ object RideOfferParser {
         return unique
     }
 
-    fun platformLabel(packageName: String): String = when (packageName) {
-        "com.app99.driver",
-        "com.taxis99.driver",
-        "com.didi.brazil.driver",
-        "com.didiglobal.driver",
-        "com.didi.global.driver" -> "99"
-        "sinet.startup.inDriver" -> "inDrive"
-        else -> "Uber"
+    fun platformLabel(packageName: String): String {
+        val p = packageName.lowercase(PT_BR)
+        return when (packageName) {
+            "com.app99.driver",
+            "com.taxis99.driver",
+            "com.didi.brazil.driver",
+            "com.didiglobal.driver",
+            "com.didi.global.driver" -> "99"
+            "sinet.startup.inDriver" -> "inDrive"
+            "com.ubercab.driver" -> "Uber"
+            else -> when {
+                p.contains("99") || p.contains("didi") -> "99"
+                p.contains("indriver") -> "inDrive"
+                else -> "Uber"
+            }
+        }
     }
 
     fun evaluate(
@@ -234,24 +252,14 @@ object RideOfferParser {
                 val candidateNodes = if (cutoff > 0) mergedNodes.take(cutoff) else mergedNodes
                 val fares = mutableListOf<Double>()
                 for (text in candidateNodes) {
-                    if (text.length <= 70 && isExcludedMonetaryLine(text)) continue
-                    val sanitizedText = RATE_PER_UNIT_REGEX.replace(text, " ")
-                    FARE_REGEX.findAll(sanitizedText).forEach { m ->
-                        val v = toDoubleBR(m.groupValues[1])
-                        if (v in 4.0..2000.0) fares.add(v)
-                    }
+                    fares.addAll(extractFaresFromNode(text))
                 }
                 fares.firstOrNull() ?: return null
             }
         } else {
             val fares = mutableListOf<Double>()
             for (text in mergedNodes) {
-                if (text.length <= 70 && isExcludedMonetaryLine(text)) continue
-                val sanitizedText = RATE_PER_UNIT_REGEX.replace(text, " ")
-                FARE_REGEX.findAll(sanitizedText).forEach { m ->
-                    val v = toDoubleBR(m.groupValues[1])
-                    if (v in 4.0..2000.0) fares.add(v)
-                }
+                fares.addAll(extractFaresFromNode(text))
             }
             fares.maxOrNull() ?: return null
         }
@@ -277,6 +285,11 @@ object RideOfferParser {
                 val rawDist = toDoubleBR(m.groupValues[2])
                 val unit = m.groupValues[3].lowercase(PT_BR)
                 totalKm += if (unit == "m") rawDist / 1000.0 else rawDist
+            }
+            val extraHours = HOUR_MIN_REGEX.findAll(sanitizedForDist)
+                .sumOf { it.groupValues[1].toIntOrNull() ?: 0 }
+            if (extraHours > 0) {
+                totalMinutes += extraHours * 60
             }
         } else {
             val kms = KM_ONLY_REGEX.findAll(sanitizedForDist)
@@ -362,7 +375,7 @@ object RideOfferParser {
             hintedRating
         } else {
             val sanitizedForRating = mergedNodes
-                .filterNot { isExcludedMonetaryLine(it) || it.contains("R$") }
+                .filterNot { isBonusOnlyMonetaryLine(it) || it.contains("R$") }
                 .joinToString(" | ")
             RATING_REGEX.findAll(sanitizedForRating)
                 .map { toDoubleBR(it.groupValues[1]) }

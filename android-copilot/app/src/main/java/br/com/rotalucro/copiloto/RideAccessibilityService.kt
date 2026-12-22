@@ -46,7 +46,7 @@ class RideAccessibilityService : AccessibilityService() {
         isConnected = true
         val eventPkg = event?.packageName?.toString()
         val isWindowsChanged = event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        if (!isWindowsChanged && eventPkg != null && eventPkg !in TARGET_PACKAGES) {
+        if (!isWindowsChanged && eventPkg != null && !isTargetPackage(eventPkg)) {
             return
         }
 
@@ -75,10 +75,30 @@ class RideAccessibilityService : AccessibilityService() {
         var activePkg = eventPkg ?: ""
         var lastCountsNote = ""
 
+        val eventTexts = mutableListOf<String>()
+        if (event != null) {
+            try {
+                event.text?.forEach { cs ->
+                    val s = cs?.toString()?.trim()
+                    if (!s.isNullOrEmpty() && s.length <= 600) eventTexts.add(s)
+                }
+                val evDesc = event.contentDescription?.toString()?.trim()
+                if (!evDesc.isNullOrEmpty() && evDesc.length <= 600 && evDesc !in eventTexts) {
+                    eventTexts.add(evDesc)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         for ((pkg, root) in roots) {
             activePkg = pkg
             val texts = mutableListOf<String>()
             collectTexts(root, texts, 0, visibleOnly = true)
+            if (eventTexts.isNotEmpty() && pkg == eventPkg) {
+                for (et in eventTexts) {
+                    if (et !in texts) texts.add(et)
+                }
+            }
 
             var offer = if (texts.isNotEmpty()) RideOfferParser.parse(texts, pkg, prefs) else null
             var effectiveTexts = texts
@@ -94,6 +114,11 @@ class RideAccessibilityService : AccessibilityService() {
                 if (!clearlyExpired) {
                     val allTexts = mutableListOf<String>()
                     collectTexts(root, allTexts, 0, visibleOnly = false)
+                    if (eventTexts.isNotEmpty() && pkg == eventPkg) {
+                        for (et in eventTexts) {
+                            if (et !in allTexts) allTexts.add(et)
+                        }
+                    }
                     if (allTexts.isNotEmpty()) {
                         val fallbackOffer = RideOfferParser.parse(allTexts, pkg, prefs)
                         if (fallbackOffer != null) {
@@ -109,8 +134,17 @@ class RideAccessibilityService : AccessibilityService() {
 
             if (effectiveTexts.isEmpty()) continue
 
+            val sampleJoined = effectiveTexts.joinToString(" | ")
+            val sampleLower = sampleJoined.lowercase(java.util.Locale("pt", "BR"))
+            val isInterestingSample = sampleLower.contains("r$") ||
+                sampleLower.contains("km") ||
+                sampleLower.contains("min")
+
             if (lastSampleText.isEmpty()) {
                 lastSampleText = lastCountsNote + effectiveTexts.take(12).joinToString(" | ")
+            }
+            if (offer == null && isInterestingSample) {
+                PrefsStore.saveAppSample(this, pkg, lastCountsNote + effectiveTexts.take(14).joinToString(" | "))
             }
 
             if (offer != null) {
@@ -128,16 +162,14 @@ class RideAccessibilityService : AccessibilityService() {
                 pendingPkg = pkg
                 pendingSeenAt = now
 
-                PrefsStore.saveDiag(
-                    this,
-                    pkg,
-                    "OFERTA: R$ %.2f · %.1f km · %d min".format(
-                        java.util.Locale.US,
-                        offer.fare,
-                        offer.totalKm,
-                        offer.totalMinutes
-                    )
+                val offerMsg = "OFERTA: R$ %.2f · %.1f km · %d min".format(
+                    java.util.Locale.US,
+                    offer.fare,
+                    offer.totalKm,
+                    offer.totalMinutes
                 )
+                PrefsStore.saveDiag(this, pkg, offerMsg)
+                PrefsStore.saveAppSample(this, pkg, offerMsg)
                 lastDiagAt = now
 
                 if (!Settings.canDrawOverlays(this)) {
@@ -280,7 +312,7 @@ class RideAccessibilityService : AccessibilityService() {
         val seen = HashSet<Int>()
 
         fun addCandidate(pkg: String?, root: AccessibilityNodeInfo?) {
-            if (pkg == null || root == null || pkg == packageName || pkg !in TARGET_PACKAGES) return
+            if (pkg == null || root == null || !isTargetPackage(pkg)) return
             val hash = System.identityHashCode(root)
             if (seen.add(hash)) result.add(pkg to root)
         }
@@ -349,11 +381,11 @@ class RideAccessibilityService : AccessibilityService() {
 
         try {
             val text = node.text?.toString()?.trim()
-            if (!text.isNullOrEmpty() && text.length <= 240) {
+            if (!text.isNullOrEmpty() && text.length <= 500) {
                 out.add(text)
             }
             val desc = node.contentDescription?.toString()?.trim()
-            if (!desc.isNullOrEmpty() && desc != text && desc.length <= 240) {
+            if (!desc.isNullOrEmpty() && desc != text && desc.length <= 600) {
                 out.add(desc)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -400,5 +432,16 @@ class RideAccessibilityService : AccessibilityService() {
             "com.didi.global.driver",
             INDRIVE_PKG
         )
+    }
+
+    private fun isTargetPackage(pkg: String): Boolean {
+        if (pkg == packageName) return false
+        if (pkg in TARGET_PACKAGES) return true
+        val p = pkg.lowercase(java.util.Locale("pt", "BR"))
+        return p.contains("ubercab") ||
+            p.contains("app99.driver") ||
+            p.contains("taxis99.driver") ||
+            (p.contains("didi") && p.contains("driver")) ||
+            p.contains("indriver")
     }
 }

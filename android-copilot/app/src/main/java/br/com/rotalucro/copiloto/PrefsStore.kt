@@ -200,7 +200,27 @@ object PrefsStore {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putString("diag_time", now)
             .putString("diag_pkg", pkg)
-            .putString("diag_note", note.take(180))
+            .putString("diag_note", note.take(220))
+            .apply()
+    }
+
+    private fun sampleKeyForPkg(pkg: String): Pair<String, String>? {
+        val p = pkg.lowercase(Locale("pt", "BR"))
+        return when {
+            p.contains("ubercab") -> "uber" to "Uber"
+            p.contains("app99") || p.contains("taxis99") || (p.contains("didi") && p.contains("driver")) -> "99" to "99"
+            p.contains("indriver") -> "indrive" to "inDrive"
+            else -> null
+        }
+    }
+
+    fun saveAppSample(context: Context, pkg: String, note: String) {
+        val (key, _) = sampleKeyForPkg(pkg) ?: return
+        val now = SimpleDateFormat("HH:mm:ss", Locale("pt", "BR")).format(Date())
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putString("sample_${key}_time", now)
+            .putString("sample_${key}_pkg", pkg)
+            .putString("sample_${key}_note", note.take(280))
             .apply()
     }
 
@@ -214,9 +234,29 @@ object PrefsStore {
             accessSettingEnabled -> "PERMISSÃO ATIVA · aguardando evento (se não ler, desligue e ligue a Acessibilidade)"
             else -> "DESCONECTADO (ativar Acessibilidade)"
         }
+        val sb = StringBuilder()
         if (time.isEmpty()) {
-            return "Status: $connText\nAguardando primeiro evento de Uber, 99 ou inDrive."
+            sb.append("Status: ").append(connText)
+                .append("\nAguardando primeiro evento de Uber, 99 ou inDrive.")
+        } else {
+            sb.append("Status: ").append(connText)
+                .append("\nÚltimo app: ").append(time).append(" · ").append(pkg)
+                .append("\n").append(note)
         }
-        return "Status: $connText\nÚltimo app: $time · $pkg\n$note"
+        val samples = listOf("uber" to "Uber", "99" to "99", "indrive" to "inDrive")
+            .mapNotNull { (key, label) ->
+                val sTime = sp.getString("sample_${key}_time", "") ?: ""
+                val sNote = sp.getString("sample_${key}_note", "") ?: ""
+                if (sTime.isNotEmpty() && sNote.isNotEmpty()) {
+                    "[$label $sTime] $sNote"
+                } else {
+                    null
+                }
+            }
+        if (samples.isNotEmpty()) {
+            sb.append("\n\n— Últimas leituras por app —\n")
+            sb.append(samples.joinToString("\n"))
+        }
+        return sb.toString()
     }
 }
