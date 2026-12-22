@@ -117,7 +117,8 @@ object RideOfferParser {
         }
     }
 
-    private fun repairDroppedDecimalKm(distKm: Double, minutes: Int): Double {
+    private fun repairDroppedDecimalKm(distKm: Double, minutes: Int, rawDistStr: String = ""): Double {
+        if (rawDistStr.contains('.') || rawDistStr.contains(',')) return distKm
         if (distKm < 10.0 || distKm != floor(distKm) || minutes !in 1..45) return distKm
         val speedKmh = (distKm / minutes) * 60.0
         val fixedKm = distKm / 10.0
@@ -424,13 +425,20 @@ object RideOfferParser {
         if (combinedMatches.isNotEmpty()) {
             for (m in combinedMatches.take(2)) {
                 val segMin = m.groupValues[1].toIntOrNull() ?: 0
-                val rawDist = toDoubleBR(m.groupValues[2])
+                val rawDistStr = m.groupValues[2]
+                val rawDist = toDoubleBR(rawDistStr)
                 val unit = m.groupValues[3].lowercase(PT_BR)
+                val precededByHour = sanitizedForDist
+                    .substring(0, m.range.first)
+                    .trimEnd()
+                    .endsWith("h", ignoreCase = true)
                 val segKmRaw = if (unit == "m") {
                     if (rawDist < 50.0) continue
                     rawDist / 1000.0
+                } else if (precededByHour) {
+                    rawDist
                 } else {
-                    repairDroppedDecimalKm(rawDist, segMin)
+                    repairDroppedDecimalKm(rawDist, segMin, rawDistStr)
                 }
                 totalMinutes += segMin
                 segKms.add(segKmRaw)
@@ -439,14 +447,15 @@ object RideOfferParser {
             // Se só 1 trecho casou em MIN_DIST_REGEX, procura um segundo trecho solto fora do trecho já casado
             if (legsDetected == 1 && combinedMatches.size == 1) {
                 val remainder = sanitizedForDist.removeRange(combinedMatches[0].range)
-                val extraKm = KM_ONLY_REGEX.find(remainder)
-                    ?.groupValues?.get(1)?.let { toDoubleBR(it) }
+                val extraKmMatch = KM_ONLY_REGEX.find(remainder)
+                val extraKmStr = extraKmMatch?.groupValues?.get(1) ?: ""
+                val extraKm = extraKmStr.takeIf { it.isNotEmpty() }?.let { toDoubleBR(it) }
                     ?.takeIf { it in 0.2..300.0 }
                 val extraMin = MIN_ONLY_REGEX.find(remainder)
                     ?.groupValues?.get(1)?.toIntOrNull()
                     ?.takeIf { it in 1..240 }
                 if (extraKm != null && extraMin != null) {
-                    val fixedExtraKm = repairDroppedDecimalKm(extraKm, extraMin)
+                    val fixedExtraKm = repairDroppedDecimalKm(extraKm, extraMin, extraKmStr)
                     segKms.add(fixedExtraKm)
                     totalMinutes += extraMin
                     legsDetected = 2
@@ -495,10 +504,10 @@ object RideOfferParser {
                     .toList()
             }
 
-            // Corrige ponto decimal perdido no OCR quando há distâncias + tempos correspondentes
+            // Corrige ponto decimal perdido no OCR quando há distâncias inteiras + tempos correspondentes
             val repairedDists = uniqueDists.take(2).mapIndexed { i, d ->
                 val pairedMin = mins.getOrNull(i) ?: mins.firstOrNull() ?: 0
-                if (pairedMin > 0) repairDroppedDecimalKm(d, pairedMin) else d
+                if (isOcr && pairedMin > 0) repairDroppedDecimalKm(d, pairedMin) else d
             }
             segKms.addAll(repairedDists)
 

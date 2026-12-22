@@ -226,8 +226,7 @@ class RideAccessibilityService : AccessibilityService() {
         // Mesma corrida (mesmo app + mesmo valor nos últimos 20s):
         // nunca rebaixa uma leitura melhor/completa para uma leitura parcial do OCR,
         // e quando melhorar (ex: capturou a 2ª perna), atualiza silenciosamente sem bipe nem duplicata.
-        val isSameActiveRide = prev != null && offer.isSameRideAs(prev) && elapsed < 20_000L
-        if (isSameActiveRide && prev != null) {
+        if (prev != null && offer.isSameRideAs(prev) && elapsed < 20_000L) {
             if (!offer.shouldUpgradeOver(prev)) {
                 return
             }
