@@ -77,7 +77,7 @@ object RideOfferParser {
 
     private fun normalize(text: String): String {
         val noNbsp = NON_BREAKING_SPACE.replace(text, " ").trim()
-        val fixedRs = OCR_RS_REGEX.replace(noNbsp, "R$ ")
+        val fixedRs = OCR_RS_REGEX.replace(noNbsp) { "R$ " }
         val fixedFare = OCR_FARE_SPACE_REGEX.replace(fixedRs) { m ->
             "R$ ${m.groupValues[1]}${m.groupValues[2]}${m.groupValues[3]}"
         }
