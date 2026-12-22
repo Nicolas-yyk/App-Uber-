@@ -11,8 +11,8 @@ android {
         applicationId = "br.com.rotalucro.copiloto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.2.4"
+        versionCode = 13
+        versionName = "2.3.0"
     }
 
     val keystorePath = System.getenv("SIGNING_KEYSTORE_PATH")
@@ -68,5 +68,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+    // OCR local offline (bundled Latin model) para ler cards da Uber e 99 sem popup de gravação
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     testImplementation("junit:junit:4.13.2")
 }

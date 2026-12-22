@@ -39,7 +39,7 @@ object RideOfferParser {
     private val INDRIVE_ACCEPT_REGEX = Regex("""aceitar\s+por\s+R\$\s*([0-9]{1,4}(?:[.,][0-9]{1,2})?)""", RegexOption.IGNORE_CASE)
     // Ex: "3 min (427 m)", "7 min (2,2 km)", "10 min | (3,4 km)" ou "7 min · 2,2 km"
     private val MIN_DIST_REGEX = Regex(
-        """(\d{1,3})\s*(?:min|minutos?)\s*(?:\|\s*)?[\(\-·•]\s*(?:\|\s*)?(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:\|\s*)?(km|m)\b""",
+        """(\d{1,3})\s*(?:min|minutos?)\s*(?:\|\s*)?[\(\-·•▪‣\*\|]\s*(?:\|\s*)?(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:\|\s*)?(km|m)\b""",
         RegexOption.IGNORE_CASE
     )
     // Ex: "1 h 05 min" ou "1h05m"
@@ -49,12 +49,19 @@ object RideOfferParser {
     private val METERS_ANY_REGEX = Regex("""(?<![a-zA-Z0-9])~?\s*(\d{2,4})\s*(?:m|metros?)(?![a-zA-Z])""", RegexOption.IGNORE_CASE)
     private val METERS_STRICT_REGEX = Regex("""\(\s*(\d{2,4})\s*m\s*\)|(\d{2,4})\s*metros?\b""", RegexOption.IGNORE_CASE)
     private val MIN_ONLY_REGEX = Regex("""(\d{1,3})\s*(?:min|minutos?)\b""", RegexOption.IGNORE_CASE)
+    // Faixas de mapa de calor na Uber ("1-4 min", "1-2 min", "1-3 min") — não são tempo de viagem
+    private val HEATMAP_RANGE_REGEX = Regex("""\b\d{1,2}\s*[-–]\s*\d{1,2}\s*min(?:utos?)?\b""", RegexOption.IGNORE_CASE)
     private val RATE_PER_UNIT_REGEX = Regex("""R\$\s*([0-9]{1,4}(?:[.,][0-9]{1,2})?)\s*(?:/\s*|por\s+)(km|h|hora|min)\b""", RegexOption.IGNORE_CASE)
     private val RATING_WITH_HINT_REGEX = Regex(
-        """(?:★|⭐|nota)?\s*([345][.,]\d{2})\s*(?:[·•\-]\s*\+?\d+\s*(?:corrida|viagem)|\(\s*\d+\s*\))""",
+        """(?:★|⭐|nota)?\s*([345][.,]\d{2})\s*(?:[·•\-*]\s*\+?\d+\s*(?:corrida|viagem)|\(\s*\d+\s*\))""",
         RegexOption.IGNORE_CASE
     )
     private val RATING_REGEX = Regex("""(?<![\d.,])([345][.,]\d{2})(?![\d.,])""")
+    // Normalizações conservadoras de OCR (ex: "RS 16,10" -> "R$ 16,10", "R$ 16 ,10" -> "R$ 16,10")
+    private val OCR_RS_REGEX = Regex("""(?<![A-Za-z0-9])RS\s*(?=\d)""")
+    private val OCR_FARE_SPACE_REGEX = Regex("""R\$\s*(\d{1,4})\s*([.,])\s*(\d{1,2})\b""")
+    private val OCR_KM_SPACE_REGEX = Regex("""(\d{1,3})\s*([.,])\s*(\d{1,2})\s*km\b""", RegexOption.IGNORE_CASE)
+    private val MISSION_LINE_REGEX = Regex("""(?:adicionais\s+ao\s+concluir|a\s+mais\s+por\s+\d+\s+viage|finaliza[çc]\w*\s+\d+\s+solicit|por\s+\d+\s+viage)""", RegexOption.IGNORE_CASE)
 
     private val PT_BR = Locale("pt", "BR")
 
@@ -68,8 +75,53 @@ object RideOfferParser {
         return normalized.toDoubleOrNull() ?: 0.0
     }
 
-    private fun normalize(text: String): String =
-        NON_BREAKING_SPACE.replace(text, " ").trim()
+    private fun normalize(text: String): String {
+        val noNbsp = NON_BREAKING_SPACE.replace(text, " ").trim()
+        val fixedRs = OCR_RS_REGEX.replace(noNbsp, "R$ ")
+        val fixedFare = OCR_FARE_SPACE_REGEX.replace(fixedRs) { m ->
+            "R$ ${m.groupValues[1]}${m.groupValues[2]}${m.groupValues[3]}"
+        }
+        return OCR_KM_SPACE_REGEX.replace(fixedFare) { m ->
+            "${m.groupValues[1]}${m.groupValues[2]}${m.groupValues[3]} km"
+        }
+    }
+
+    fun isOwnOverlayLine(text: String): Boolean {
+        val tLow = text.lowercase(PT_BR)
+        return tLow.contains("r$/km") ||
+            tLow.contains("r$/hora") ||
+            tLow.contains("r$/min") ||
+            tLow.contains("líq.") ||
+            tLow.contains("liq.") ||
+            tLow.contains("rotalucro")
+    }
+
+    fun buildSmartSample(texts: List<String>, maxItems: Int = 14): String {
+        if (texts.isEmpty()) return ""
+        val relevant = mutableListOf<String>()
+        val other = mutableListOf<String>()
+        for (raw in texts) {
+            val t = NON_BREAKING_SPACE.replace(raw, " ").trim()
+            if (t.isEmpty() || isOwnOverlayLine(t)) continue
+            val tl = t.lowercase(PT_BR)
+            val isKey = tl.contains("r$") ||
+                tl.contains("rs ") ||
+                tl.contains("km") ||
+                tl.contains("min") ||
+                tl.contains("est.") ||
+                tl.contains("aceitar") ||
+                tl.contains("tenho interesse") ||
+                tl.contains("corrida") ||
+                tl.contains("viagem")
+            if (isKey) {
+                if (t !in relevant && relevant.size < 11) relevant.add(t)
+            } else if (t !in other && other.size < 6) {
+                other.add(t)
+            }
+        }
+        val combined = (relevant + other).take(maxItems)
+        return combined.joinToString(" | ")
+    }
 
     private fun isBonusOnlyMonetaryLine(text: String): Boolean {
         val tLow = text.lowercase(PT_BR)
@@ -80,7 +132,9 @@ object RideOfferParser {
             tLow.contains("recompensa combinada") ||
             tLow.contains("bônus incl") ||
             tLow.contains("bonus incl") ||
-            tLow.contains("incl.")
+            tLow.contains("incl.") ||
+            tLow.contains("off de desconto") ||
+            MISSION_LINE_REGEX.containsMatchIn(text)
     }
 
     private fun extractFaresFromNode(text: String): List<Double> {
@@ -194,7 +248,9 @@ object RideOfferParser {
 
     fun parse(nodeTexts: List<String>, packageName: String, prefs: CopilotPrefs): EvaluatedOffer? {
         if (nodeTexts.isEmpty()) return null
-        val cleanedNodes = nodeTexts.map { normalize(it) }.filter { it.isNotEmpty() }
+        val cleanedNodes = nodeTexts
+            .map { normalize(it) }
+            .filter { it.isNotEmpty() && !isOwnOverlayLine(it) }
         if (cleanedNodes.isEmpty()) return null
 
         // Junta nós quebrados como ["R$", "10"], ["R$", "24", ",20"], ["R$", "24", ",", "20"] ou ["R$24", ",20"]
@@ -231,10 +287,26 @@ object RideOfferParser {
         val lower = joined.lowercase(PT_BR)
         val isInDrive = platform == "inDrive" || lower.contains("aceitar por r$") || lower.contains("ofereça sua tarifa")
 
-        val hasOfferHint = lower.contains("r$") && (
-            lower.contains("km") ||
-                lower.contains("min") ||
-                METERS_ANY_REGEX.containsMatchIn(lower)
+        // Remove faixas do mapa de calor ("1-4 min", "1-2 min") para não confundir mapa offline com oferta
+        val lowerNoHeatmap = HEATMAP_RANGE_REGEX.replace(lower, " ")
+        val isPromoOnlyScreen = (
+            lowerNoHeatmap.contains("99pay") ||
+                lowerNoHeatmap.contains("parcele seu boleto") ||
+                lowerNoHeatmap.contains("off de desconto") ||
+                lowerNoHeatmap.contains("99 abastece")
+            ) && !(
+            lowerNoHeatmap.contains("min (") ||
+                lowerNoHeatmap.contains("min •") ||
+                lowerNoHeatmap.contains("minutos") ||
+                lowerNoHeatmap.contains("aceitar por r$") ||
+                lowerNoHeatmap.contains("tenho interesse")
+            )
+        if (isPromoOnlyScreen) return null
+
+        val hasOfferHint = lowerNoHeatmap.contains("r$") && (
+            lowerNoHeatmap.contains("km") ||
+                lowerNoHeatmap.contains("min") ||
+                METERS_ANY_REGEX.containsMatchIn(lowerNoHeatmap)
             )
         if (!hasOfferHint) return null
 
@@ -271,8 +343,8 @@ object RideOfferParser {
             ?.let { toDoubleBR(it) }
             ?.takeIf { it in 0.3..40.0 }
 
-        // Remove valores R$/km antes de procurar distâncias (evita confundir R$4,94/km ou R$6,7/km com distância)
-        val sanitizedForDist = RATE_PER_UNIT_REGEX.replace(joined, " ")
+        // Remove valores R$/km e faixas de mapa de calor antes de procurar distâncias/tempos
+        val sanitizedForDist = HEATMAP_RANGE_REGEX.replace(RATE_PER_UNIT_REGEX.replace(joined, " "), " ")
 
         // 2. Extrai distância e tempo
         val combinedMatches = MIN_DIST_REGEX.findAll(sanitizedForDist).toList()

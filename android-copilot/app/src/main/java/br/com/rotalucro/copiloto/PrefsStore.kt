@@ -20,6 +20,7 @@ data class CopilotPrefs(
     val preferredMapApp: String = "google_maps",
     val chimeEnabled: Boolean = true,
     val autoLogEnabled: Boolean = true,
+    val ocrEnabled: Boolean = true,
     val copilotEnabled: Boolean = true,
     val overlayX: Int = 24,
     val overlayY: Int = 180,
@@ -62,6 +63,7 @@ object PrefsStore {
             preferredMapApp = sp.getString("map_app", "google_maps") ?: "google_maps",
             chimeEnabled = sp.getBoolean("chime_enabled", true),
             autoLogEnabled = sp.getBoolean("auto_log_enabled", true),
+            ocrEnabled = sp.getBoolean("ocr_enabled", true),
             copilotEnabled = sp.getBoolean("copilot_enabled", true),
             overlayX = sp.getInt("overlay_x", 24),
             overlayY = sp.getInt("overlay_y", 180),
@@ -84,6 +86,7 @@ object PrefsStore {
             .putString("map_app", prefs.preferredMapApp)
             .putBoolean("chime_enabled", prefs.chimeEnabled)
             .putBoolean("auto_log_enabled", prefs.autoLogEnabled)
+            .putBoolean("ocr_enabled", prefs.ocrEnabled)
             .putBoolean("copilot_enabled", prefs.copilotEnabled)
             .putInt("overlay_x", prefs.overlayX)
             .putInt("overlay_y", prefs.overlayY)
@@ -214,13 +217,14 @@ object PrefsStore {
         }
     }
 
-    fun saveAppSample(context: Context, pkg: String, note: String) {
+    fun saveAppSample(context: Context, pkg: String, note: String, sourceTag: String = "TXT") {
         val (key, _) = sampleKeyForPkg(pkg) ?: return
         val now = SimpleDateFormat("HH:mm:ss", Locale("pt", "BR")).format(Date())
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putString("sample_${key}_time", now)
             .putString("sample_${key}_pkg", pkg)
-            .putString("sample_${key}_note", note.take(280))
+            .putString("sample_${key}_src", sourceTag.take(6))
+            .putString("sample_${key}_note", note.take(360))
             .apply()
     }
 
@@ -246,9 +250,10 @@ object PrefsStore {
         val samples = listOf("uber" to "Uber", "99" to "99", "indrive" to "inDrive")
             .mapNotNull { (key, label) ->
                 val sTime = sp.getString("sample_${key}_time", "") ?: ""
+                val sSrc = sp.getString("sample_${key}_src", "TXT") ?: "TXT"
                 val sNote = sp.getString("sample_${key}_note", "") ?: ""
                 if (sTime.isNotEmpty() && sNote.isNotEmpty()) {
-                    "[$label $sTime] $sNote"
+                    "[$label $sTime · $sSrc] $sNote"
                 } else {
                     null
                 }

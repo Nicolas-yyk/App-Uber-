@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etVehicle: EditText
     private lateinit var cbAutoCost: CheckBox
     private lateinit var cbAutoLog: CheckBox
+    private lateinit var cbOcrEnabled: CheckBox
     private lateinit var cbChime: CheckBox
     private lateinit var cbWaze: CheckBox
 
@@ -174,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         etVehicle = findViewById(R.id.et_vehicle)
         cbAutoCost = findViewById(R.id.cb_auto_cost)
         cbAutoLog = findViewById(R.id.cb_auto_log)
+        cbOcrEnabled = findViewById(R.id.cb_ocr_enabled)
         cbChime = findViewById(R.id.cb_chime)
         cbWaze = findViewById(R.id.cb_waze)
     }
@@ -284,9 +286,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentVersionName(): String {
         return try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.4"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.3.0"
         } catch (_: Exception) {
-            "2.2.4"
+            "2.3.0"
         }
     }
 
@@ -1025,6 +1027,7 @@ class MainActivity : AppCompatActivity() {
         etVehicle.setText(p.vehicleLabel)
         cbAutoCost.isChecked = p.costMode == "auto"
         cbAutoLog.isChecked = p.autoLogEnabled
+        cbOcrEnabled.isChecked = p.ocrEnabled
         cbChime.isChecked = p.chimeEnabled
         cbWaze.isChecked = p.preferredMapApp == "waze"
     }
@@ -1043,6 +1046,7 @@ class MainActivity : AppCompatActivity() {
             vehicleLabel = etVehicle.text.toString().trim(),
             chimeEnabled = cbChime.isChecked,
             autoLogEnabled = cbAutoLog.isChecked,
+            ocrEnabled = cbOcrEnabled.isChecked,
             preferredMapApp = if (cbWaze.isChecked) "waze" else "google_maps"
         )
     }

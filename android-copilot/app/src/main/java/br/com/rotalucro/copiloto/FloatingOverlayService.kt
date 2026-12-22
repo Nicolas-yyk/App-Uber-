@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -240,12 +241,14 @@ class FloatingOverlayService : Service() {
                     params.y = (initialY + (event.rawY - initialTouchY)).toInt().coerceAtLeast(50)
                     try {
                         windowManager?.updateViewLayout(view, params)
+                        updateOverlayRect(view)
                     } catch (_: Exception) {
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     PrefsStore.savePosition(this, params.x, params.y)
+                    updateOverlayRect(view)
                     true
                 }
                 else -> false
@@ -259,7 +262,19 @@ class FloatingOverlayService : Service() {
         layoutParams = params
         overlayView = view
         windowManager?.addView(view, params)
+        view.post { updateOverlayRect(view) }
         return view
+    }
+
+    private fun updateOverlayRect(view: View) {
+        try {
+            val loc = IntArray(2)
+            view.getLocationOnScreen(loc)
+            if (view.width > 0 && view.height > 0) {
+                overlayRectOnScreen = Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun bindOffer(view: View, offer: EvaluatedOffer) {
@@ -305,6 +320,7 @@ class FloatingOverlayService : Service() {
             setStroke((2f * d).toInt(), colorFor(offer.overallRating))
         }
         view.findViewById<View>(R.id.overlay_root).background = bg
+        view.post { updateOverlayRect(view) }
     }
 
     private fun roundedBar(color: Int, d: Float): GradientDrawable = GradientDrawable().apply {
@@ -344,6 +360,7 @@ class FloatingOverlayService : Service() {
         }
         overlayView = null
         layoutParams = null
+        overlayRectOnScreen = null
     }
 
     private fun ensureChannel() {
@@ -394,5 +411,8 @@ class FloatingOverlayService : Service() {
         const val EXTRA_OFFER = "extra_offer"
         private const val CHANNEL_ID = "rotalucro_overlay_channel"
         private const val NOTIFICATION_ID = 4201
+
+        @Volatile
+        var overlayRectOnScreen: Rect? = null
     }
 }

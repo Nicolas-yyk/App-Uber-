@@ -289,6 +289,82 @@ class RideOfferParserTest {
     }
 
     @Test
+    fun parse99VideoFramePrioritario910() {
+        val nodes = listOf(
+            "Pgto. no app", "Prioritário", "3", "R$9,10", "R$1,91/km",
+            "R$3,70 Tarifa base dinâmica incl.", "4,94 · 519 corridas",
+            "Perfil Premium", "5 min (1,4 km)", "Rua Veridiana, 470, Conjunto Res. Estrela do Sul",
+            "8 min (3,4 km)", "Havaianas Hiper Center Comper Ypê"
+        )
+        val res = RideOfferParser.parse(nodes, "com.app99.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("99", res.platform)
+        assertEquals(9.10, res.fare, 0.01)
+        assertEquals(4.8, res.totalKm, 0.01)
+        assertEquals(13, res.totalMinutes)
+        assertEquals(4.94, res.passengerRating, 0.01)
+    }
+
+    @Test
+    fun parseUberVideoFrameComfort1610() {
+        val nodes = listOf(
+            "Comfort", "R$ 16,10", "Est. de R$1,19/km",
+            "21 min • 9.0 km", "Av. Brasil Central, Santo Antônio, Campo Grande",
+            "4,96 (320)", "9 minutos • 4.5 km", "Av. Tiradentes, 888", "Tenho interesse"
+        )
+        val res = RideOfferParser.parse(nodes, "com.ubercab.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals("Uber", res.platform)
+        assertEquals(16.10, res.fare, 0.01)
+        assertEquals(13.5, res.totalKm, 0.01)
+        assertEquals(30, res.totalMinutes)
+        assertEquals(4.96, res.passengerRating, 0.01)
+        assertEquals(1.19, res.pricePerKm, 0.02)
+    }
+
+    @Test
+    fun parseOcrQuirksRsAndSpaces() {
+        val nodes = listOf(
+            "Comfort", "RS 16 ,10", "Est. de R$1,19/km",
+            "21 min * 9 .0 km", "4,96 (320)", "9 minutos * 4.5 km"
+        )
+        val res = RideOfferParser.parse(nodes, "com.ubercab.driver", defaultPrefs)
+        assertNotNull(res)
+        res!!
+        assertEquals(16.10, res.fare, 0.01)
+        assertEquals(13.5, res.totalKm, 0.01)
+        assertEquals(30, res.totalMinutes)
+        assertEquals(4.96, res.passengerRating, 0.01)
+    }
+
+    @Test
+    fun ignores99PayPromoAndUberHeatmapAndMission() {
+        val promo99 = listOf(
+            "Até R$567 OFF de desconto pra você!",
+            "Parcele seu Boleto na 99Pay com qualquer cartão de crédito e ganhe até R$567 OFF",
+            "99 Motorista"
+        )
+        assertNull(RideOfferParser.parse(promo99, "com.app99.driver", defaultPrefs))
+
+        val uberMission = listOf(
+            "Página inicial", "0", "6", "Missão",
+            "R$ 18 adicionais ao concluir 6 viagens", "1-4 min", "1-2 min", "Você está online"
+        )
+        assertNull(RideOfferParser.parse(uberMission, "com.ubercab.driver", defaultPrefs))
+    }
+
+    @Test
+    fun ignoresOwnFloatingOverlayLines() {
+        val overlayOnly = listOf(
+            "R$/Km", "1,74", "R$/Hora", "41,25", "Nota", "4,88", "R$/Min", "0,69",
+            "inDrive", "R$ 16,50 · 9,5km · 24m", "Líq. 9,09"
+        )
+        assertNull(RideOfferParser.parse(overlayOnly, "com.ubercab.driver", defaultPrefs))
+    }
+
+    @Test
     fun updateCheckerVersionComparison() {
         assertEquals(true, UpdateChecker.isNewerVersion("v2.2.0", "2.1.1"))
         assertEquals(true, UpdateChecker.isNewerVersion("2.10.0", "2.2.0"))

@@ -41,7 +41,7 @@
                 android:id="@+id/tv_header_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Gestor &amp; Copiloto · v2.2.4"
+                android:text="Gestor &amp; Copiloto · v2.3.0"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -1076,6 +1076,15 @@
                         android:layout_height="wrap_content"
                         android:checked="true"
                         android:text="Registrar corridas aceitas automaticamente no Financeiro"
+                        android:textColor="#E2E8F0"
+                        android:textSize="12sp" />
+
+                    <CheckBox
+                        android:id="@+id/cb_ocr_enabled"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="Leitura visual local (OCR) para Uber e 99 (sem aviso)"
                         android:textColor="#E2E8F0"
                         android:textSize="12sp" />
 
