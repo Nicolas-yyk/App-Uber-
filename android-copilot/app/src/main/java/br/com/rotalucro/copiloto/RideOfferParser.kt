@@ -39,7 +39,7 @@ object RideOfferParser {
     private val INDRIVE_ACCEPT_REGEX = Regex("""aceitar\s+por\s+R\$\s*([0-9]{1,4}(?:[.,][0-9]{1,2})?)""", RegexOption.IGNORE_CASE)
     // Ex: "3 min (427 m)", "7 min (2,2 km)", "10 min | (3,4 km)" ou "7 min · 2,2 km"
     private val MIN_DIST_REGEX = Regex(
-        """(\d{1,3})\s*(?:min|minutos?)\s*(?:\|\s*)?[\(\-·•▪‣\*\|]\s*(?:\|\s*)?(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:\|\s*)?(km|m)\b""",
+        """(\d{1,3})\s*(?:min|minutos?)\s*(?:\|\s*)?[\(\-·•▪‣\*]\s*(?:\|\s*)?(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:\|\s*)?(km|m)\b""",
         RegexOption.IGNORE_CASE
     )
     // Ex: "1 h 05 min" ou "1h05m"
